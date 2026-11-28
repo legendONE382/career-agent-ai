@@ -296,9 +296,8 @@ export default async function handler(req: Req, res: ServerResponse) {
     }
     if (!isObj(body)) return send(res, 400, { error: "Invalid request.", code: "bad_request" });
 
-    const url = typeof (body as Record<string, unknown>).url === "string"
-      ? (body as Record<string, unknown>).url.trim()
-      : "";
+    const rawUrl = (body as Record<string, unknown>).url;
+    const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
     if (!url) throw new JobError(400, "missing_url", "Please provide a job link.");
 
     const html = await fetchPage(url);
