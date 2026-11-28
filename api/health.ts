@@ -20,6 +20,22 @@ const DEFAULT_MODEL = "gemini-flash-latest";
 const HEALTH_TIMEOUT_MS = 20_000;
 
 export default async function handler(_req: IncomingMessage, res: ServerResponse) {
+  try {
+    await checkHealth(res);
+  } catch (err) {
+    // Never crash with an unhandled exception — Vercel would return a bare 500.
+    console.error("[health] unexpected error:", err);
+    return send(res, 200, {
+      ok: false,
+      configured: false,
+      model: (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim(),
+      status: "upstream_failure" as HealthStatus,
+      message: "Health check failed unexpectedly.",
+    });
+  }
+}
+
+async function checkHealth(res: ServerResponse) {
   const key = (process.env.GEMINI_API_KEY || "").trim();
   const model = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
 

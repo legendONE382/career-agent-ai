@@ -216,8 +216,27 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
   return u;
 }
 
+/**
+ * fetch with a hard timeout. Uses AbortSignal.timeout when available and falls
+ * back to a manual AbortController otherwise (older Node runtimes on Vercel —
+ * a bare throw here would crash the whole function with an HTTP 500).
+ */
 export function fetchWithTimeout(url: string | URL, init: RequestInit, ms: number): Promise<Response> {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+  const hasNativeTimeout =
+    typeof AbortSignal !== "undefined" && typeof (AbortSignal as { timeout?: unknown }).timeout === "function";
+
+  if (hasNativeTimeout) {
+    return fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  const external = init.signal;
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+  return fetch(url, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
 }
 
 /* ───────────────────────── HTML utilities ───────────────────────── */

@@ -1,7 +1,8 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-    "functions": {
+  "framework": "vite",
+  "functions": {
     "api/*.ts": {
       "maxDuration": 60
     }
