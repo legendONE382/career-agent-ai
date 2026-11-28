@@ -11,8 +11,8 @@
  *
  * Never stores the document. Returns only extracted text.
  */
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { send, readRequestBody, isObj, HttpError, rateLimit, originAllowed, fetchWithTimeout, type GeminiError, isGeminiError } from "./core";
+import type { ServerResponse } from "node:http";
+import { send, readRequestBody, isObj, HttpError, rateLimit, originAllowed, fetchWithTimeout, type GeminiError, isGeminiError, type Req } from "./core";
 import mammoth from "mammoth";
 
 const MAX_FILE_BYTES = 8_000_000; // 8 MB cap for uploads

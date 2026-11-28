@@ -12,10 +12,11 @@
  *   - Explicit request timeouts
  *   - Consistent JSON error responses (never exposes the API key)
  */
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ServerResponse } from "node:http";
 import {
   send,
   readRequestBody,
+  type Req,
   isObj,
   HttpError,
   rateLimit,
