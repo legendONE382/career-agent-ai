@@ -149,8 +149,11 @@ function upstreamMessage(data: unknown, raw: string): string {
 function httpError(status: number, data: unknown, raw: string): AIError {
   const message = upstreamMessage(data, raw);
   const code = (data as { code?: string } | null)?.code;
-  if (code === "not_configured" || status === 503) {
+  if (code === "not_configured") {
     return new AIError("not_configured", "Our AI coach is briefly unavailable. Please try again in a moment.", status);
+  }
+  if (status === 503) {
+    return new AIError("overloaded", "Our AI service is busy right now. Please retry in a moment.", status);
   }
   if (status === 413) {
     return new AIError(
