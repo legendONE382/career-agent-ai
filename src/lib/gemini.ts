@@ -231,7 +231,9 @@ interface GeminiResponse {
 }
 
 function extractText(data: unknown): string {
-  const d = data as GeminiResponse;
+  const d = data as GeminiResponse & { text?: unknown };
+  // The /api/gemini proxy returns { text }; the direct backend returns candidates.
+  if (typeof d.text === "string" && d.text.trim()) return d.text;
   if (d.promptFeedback?.blockReason) {
     throw new AIError("blocked", "Gemini's safety filter blocked this request. Try rephrasing or using different content.");
   }
