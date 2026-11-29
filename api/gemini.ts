@@ -149,6 +149,7 @@ interface ModelAttempt {
   status?: number;
   code?: GeminiErrorCode;
   message?: string;
+  detail?: string;
 }
 
 function uniqueModels(models: string[]): string[] {
@@ -165,6 +166,11 @@ function uniqueModels(models: string[]): string[] {
 }
 
 function scoreModel(name: string): number {
+  // Aliases are the most reliable targets across API-key/project restrictions.
+  if (name === "gemini-flash-lite-latest") return 300;
+  if (name === "gemini-pro-latest") return 290;
+  if (name === "gemini-flash-latest") return 280;
+
   let score = 0;
   if (/2\.5-flash-lite/.test(name)) score += 105;
   else if (/2\.5-flash/.test(name)) score += 110;
@@ -221,7 +227,13 @@ async function callModel(
     const raw = await upstream.text();
     if (!upstream.ok) {
       const mapped = mapGeminiHttpError(upstream.status, null, raw);
-      return { ok: false, status: upstream.status, code: mapped.code, message: mapped.message };
+      return {
+        ok: false,
+        status: upstream.status,
+        code: mapped.code,
+        message: mapped.message,
+        detail: raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300),
+      };
     }
 
     let data: unknown;
@@ -233,23 +245,36 @@ async function callModel(
         status: 502,
         code: "bad_response",
         message: "The AI returned an unreadable response. Please try again.",
+        detail: "unparseable response",
       };
     }
     if (!data) {
-      return { ok: false, status: 502, code: "bad_response", message: "The AI returned an empty response. Please try again." };
+      return {
+        ok: false,
+        status: 502,
+        code: "bad_response",
+        message: "The AI returned an empty response. Please try again.",
+        detail: "empty response",
+      };
     }
 
     try {
       return { ok: true, text: extractText(data) };
     } catch (err) {
       if (isGeminiError(err)) {
-        return { ok: false, status: err.status ?? 502, code: err.code, message: err.message };
+        return {
+          ok: false,
+          status: err.status ?? 502,
+          code: err.code,
+          message: err.message,
+          detail: err.message,
+        };
       }
       throw err;
     }
   } catch (err) {
     if (isGeminiError(err)) {
-      return { ok: false, status: err.status ?? 502, code: err.code, message: err.message };
+      return { ok: false, status: err.status ?? 502, code: err.code, message: err.message, detail: err.message };
     }
     const timedOut = err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError");
     return {
@@ -259,6 +284,7 @@ async function callModel(
       message: timedOut
         ? "Gemini request timed out."
         : "We couldn't reach our AI service. Please try again in a moment.",
+      detail: err instanceof Error ? err.message : String(err),
     };
   }
 }
@@ -299,6 +325,7 @@ export default async function handler(req: Req, res: ServerResponse) {
     let candidates = uniqueModels([configured]);
     let discovered = false;
     let last: ModelAttempt | null = null;
+    const attempts: { model: string; status?: number; code?: GeminiErrorCode; detail?: string }[] = [];
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const remaining = deadline - Date.now();
@@ -319,6 +346,7 @@ export default async function handler(req: Req, res: ServerResponse) {
       const result = await callModel(key, model, payload, timeoutMs);
       if (result.ok) return send(res, 200, { text: result.text });
       last = result;
+      attempts.push({ model, status: result.status, code: result.code, detail: result.detail });
 
       // A bad payload or auth failure won't be fixed by another model.
       if (result.status === 400 || result.status === 401 || result.status === 403) break;
@@ -334,12 +362,14 @@ export default async function handler(req: Req, res: ServerResponse) {
       return send(res, last.status ?? 502, {
         error: last.message ?? "Our AI service is busy right now. Please try again in a moment.",
         code: last.code ?? "upstream_failure",
+        attempts,
       });
     }
 
     return send(res, 503, {
       error: "Our AI coach is briefly unavailable. Please try again in a moment.",
       code: "upstream_failure",
+      attempts,
     });
   } catch (err) {
     return send(res, 500, { error: "Unexpected server error. Please try again.", code: "internal_error" });
