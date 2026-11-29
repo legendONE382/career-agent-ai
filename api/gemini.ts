@@ -26,7 +26,7 @@ import {
   makeGeminiError,
   type GeminiError,
   type GeminiErrorCode,
-} from "./core";
+} from "./core.js";
 
 const DEFAULT_MODEL = "gemini-flash-latest";
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";

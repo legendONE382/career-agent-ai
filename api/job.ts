@@ -22,7 +22,7 @@ import {
   fetchWithTimeout,
   htmlToText,
   decodeEntities,
-} from "./core";
+} from "./core.js";
 
 const MAX_BYTES = 1_500_000;
 const MAX_CHARS = 18_000;
