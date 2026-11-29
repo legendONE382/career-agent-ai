@@ -13,7 +13,7 @@
  *   - upstream_failure Google's API is unreachable or returned an error
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { send, fetchWithTimeout, type HealthStatus } from "./core";
+import { send, fetchWithTimeout, type HealthStatus } from "./core.js";
 
 const MODEL_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 const DEFAULT_MODEL = "gemini-flash-latest";
