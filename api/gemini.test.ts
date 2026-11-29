@@ -136,6 +136,49 @@ describe("/api/gemini", () => {
     expect(url).not.toContain("key=");
   });
 
+  it("falls back to another available model when the configured model is rate-limited", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const u = String(url);
+      if (u.includes("pageSize=1000")) {
+        return jsonResponse({
+          models: [
+            { name: "models/gemini-flash-latest", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
+          ],
+        });
+      }
+      if (u.includes("gemini-flash-latest:generateContent")) {
+        return jsonResponse({ error: { message: "quota" } }, 429);
+      }
+      if (u.includes("gemini-2.5-flash:generateContent")) {
+        return jsonResponse({ candidates: [{ content: { parts: [{ text: "fallback ok" }] } }] });
+      }
+      return jsonResponse({}, 500);
+    });
+
+    const res = makeRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({ contents: [{ parts: [{ text: "hi" }] }] });
+    await handler(rawReq, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(String(res.body)).text).toBe("fallback ok");
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.includes("gemini-flash-latest:generateContent"))).toBe(true);
+    expect(urls.some((u) => u.includes("gemini-2.5-flash:generateContent"))).toBe(true);
+  });
+
+  it("does not fall back when the upstream rejects the payload", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: { message: "bad" } }, 400));
+    const res = makeRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({ contents: [{ parts: [{ text: "hi" }] }] });
+    await handler(rawReq, res);
+
+    expect(res.statusCode).toBe(400);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("returns invalid_key on 401/403 from upstream", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: { message: "API key invalid" } }, 401));
     const res = makeRes();

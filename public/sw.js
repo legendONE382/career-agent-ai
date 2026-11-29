@@ -55,7 +55,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match("/index.html"))),
+          .catch(async () => (await caches.match(req)) || (await caches.match("/index.html")) || Response.error()),
     );
     return;
   }
@@ -75,7 +75,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => cached);
+          .catch(() => cached || Response.error());
       return cached || network;
     }),
   );

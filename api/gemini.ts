@@ -31,8 +31,11 @@ import {
 const DEFAULT_MODEL = "gemini-flash-latest";
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const MAX_BODY_BYTES = 4_400_000; // Vercel's request body limit is 4.5 MB
-const UPSTREAM_TIMEOUT_MS = 55_000;
-const MAX_RETRIES = 2;
+const MAX_ATTEMPTS = 3;
+const FIRST_TIMEOUT_MS = 45_000;
+const FALLBACK_TIMEOUT_MS = 15_000;
+const MODEL_LIST_TIMEOUT_MS = 6_000;
+const REQUEST_BUDGET_MS = 55_000;
 
 const ALLOWED_MIME =
   /^(video\/(webm|mp4)|image\/(png|jpeg|webp)|audio\/(webm|mp4|mpeg|wav|x-wav|ogg)|application\/pdf)$/;
@@ -140,6 +143,126 @@ function parseJsonText(text: string): unknown {
   throw makeGeminiError("bad_response", "The AI returned malformed data. Please try again.");
 }
 
+interface ModelAttempt {
+  ok: boolean;
+  text?: string;
+  status?: number;
+  code?: GeminiErrorCode;
+  message?: string;
+}
+
+function uniqueModels(models: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of models) {
+    const name = raw.trim();
+    if (name && !seen.has(name)) {
+      seen.add(name);
+      out.push(name);
+    }
+  }
+  return out;
+}
+
+function scoreModel(name: string): number {
+  let score = 0;
+  if (/2\.5-flash-lite/.test(name)) score += 105;
+  else if (/2\.5-flash/.test(name)) score += 110;
+  else if (/2\.0-flash/.test(name)) score += 90;
+  else if (/flash-lite/.test(name)) score += 80;
+  else if (/flash/.test(name)) score += 70;
+  if (/-latest$/.test(name)) score += 5;
+  if (/preview|exp|experimental|thinking|image|tts|audio|live/i.test(name)) score -= 60;
+  return score;
+}
+
+async function listFallbackModels(key: string): Promise<string[]> {
+  try {
+    const upstream = await fetchWithTimeout(
+      `${GEMINI_BASE}?pageSize=1000`,
+      { headers: { "x-goog-api-key": key } },
+      MODEL_LIST_TIMEOUT_MS,
+    );
+    if (!upstream.ok) return [];
+    const data = (await upstream.json()) as {
+      models?: { name?: string; supportedGenerationMethods?: string[] }[];
+    };
+    const names = (data.models ?? [])
+      .filter(
+        (m) =>
+          typeof m.name === "string" &&
+          (!m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent")),
+      )
+      .map((m) => m.name!.replace(/^models\//, ""))
+      .filter((n) => /flash/i.test(n) && !/embedding|imagen|veo|aqa|learnlm|tts|image|audio|live/i.test(n));
+    return uniqueModels(names.sort((a, b) => scoreModel(b) - scoreModel(a)));
+  } catch {
+    return [];
+  }
+}
+
+async function callModel(
+  key: string,
+  model: string,
+  payload: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<ModelAttempt> {
+  try {
+    const upstream = await fetchWithTimeout(
+      `${GEMINI_BASE}/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(payload),
+      },
+      timeoutMs,
+    );
+
+    const raw = await upstream.text();
+    if (!upstream.ok) {
+      const mapped = mapGeminiHttpError(upstream.status, null, raw);
+      return { ok: false, status: upstream.status, code: mapped.code, message: mapped.message };
+    }
+
+    let data: unknown;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return {
+        ok: false,
+        status: 502,
+        code: "bad_response",
+        message: "The AI returned an unreadable response. Please try again.",
+      };
+    }
+    if (!data) {
+      return { ok: false, status: 502, code: "bad_response", message: "The AI returned an empty response. Please try again." };
+    }
+
+    try {
+      return { ok: true, text: extractText(data) };
+    } catch (err) {
+      if (isGeminiError(err)) {
+        return { ok: false, status: err.status ?? 502, code: err.code, message: err.message };
+      }
+      throw err;
+    }
+  } catch (err) {
+    if (isGeminiError(err)) {
+      return { ok: false, status: err.status ?? 502, code: err.code, message: err.message };
+    }
+    const timedOut = err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError");
+    return {
+      ok: false,
+      status: timedOut ? 504 : 502,
+      code: timedOut ? "timeout" : "upstream_failure",
+      message: timedOut
+        ? "Gemini request timed out."
+        : "We couldn't reach our AI service. Please try again in a moment.",
+    };
+  }
+}
+
 export default async function handler(req: Req, res: ServerResponse) {
   try {
     if (req.method !== "POST") {
@@ -169,62 +292,55 @@ export default async function handler(req: Req, res: ServerResponse) {
     const invalid = validatePayload(body as GenRequestBody);
     if (invalid) return send(res, 400, { error: invalid, code: "bad_request" });
 
-    const model = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
-    const url = `${GEMINI_BASE}/${encodeURIComponent(model)}:generateContent`;
+    const configured = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
     const payload = buildPayload(body as GenRequestBody);
+    const deadline = Date.now() + REQUEST_BUDGET_MS;
 
-    let lastError: unknown = null;
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-      try {
-        const upstream = await fetchWithTimeout(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify(payload),
-        }, UPSTREAM_TIMEOUT_MS);
+    let candidates = uniqueModels([configured]);
+    let discovered = false;
+    let last: ModelAttempt | null = null;
 
-        const raw = await upstream.text();
-        if (!upstream.ok) {
-          const mapped = mapGeminiHttpError(upstream.status, null, raw);
-          if (mapped.code === "quota_exhausted" || mapped.code === "upstream_failure") {
-            if (attempt < MAX_RETRIES) {
-              await new Promise((r) => setTimeout(r, (attempt + 1) * 5000));
-              continue;
-            }
-          }
-          return send(res, upstream.status, { error: mapped.message, code: mapped.code });
-        }
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const remaining = deadline - Date.now();
+      if (remaining < 3_000) break;
 
-        let data: unknown = null;
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          throw makeGeminiError("bad_response", "The AI returned an unreadable response. Please try again.", 502);
-        }
-        if (!data) throw makeGeminiError("bad_response", "The AI returned an empty response. Please try again.", 502);
+      if (attempt >= candidates.length) {
+        if (discovered || deadline - Date.now() < MODEL_LIST_TIMEOUT_MS + 3_000) break;
+        const available = await listFallbackModels(key);
+        candidates = uniqueModels([configured, ...available]).slice(0, MAX_ATTEMPTS);
+        discovered = true;
+        if (attempt >= candidates.length) break;
+      }
 
-        const text = extractText(data);
-        return send(res, 200, { text });
-      } catch (err) {
-        if (isGeminiError(err)) {
-          lastError = err;
-          if ((err.code === "quota_exhausted" || err.code === "upstream_failure" || err.code === "timeout") && attempt < MAX_RETRIES) {
-            await new Promise((r) => setTimeout(r, (attempt + 1) * 5000));
-            continue;
-          }
-          const status = err.status ?? 500;
-          return send(res, status, { error: err.message, code: err.code });
-        }
-        // Non-GeminiError (e.g. network failure from fetch) → map to upstream_failure
-        lastError = err;
-        if (attempt < MAX_RETRIES) {
-          await new Promise((r) => setTimeout(r, (attempt + 1) * 5000));
-          continue;
-        }
-        return send(res, 502, { error: "We couldn't reach our AI service. Please try again in a moment.", code: "upstream_failure" });
+      const model = candidates[attempt];
+      const timeoutMs = Math.min(attempt === 0 ? FIRST_TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
+      if (timeoutMs < 3_000) break;
+
+      const result = await callModel(key, model, payload, timeoutMs);
+      if (result.ok) return send(res, 200, { text: result.text });
+      last = result;
+
+      // A bad payload or auth failure won't be fixed by another model.
+      if (result.status === 400 || result.status === 401 || result.status === 403) break;
+
+      if (attempt === 0 && !discovered && deadline - Date.now() > MODEL_LIST_TIMEOUT_MS + 3_000) {
+        const available = await listFallbackModels(key);
+        candidates = uniqueModels([configured, ...available]).slice(0, MAX_ATTEMPTS);
+        discovered = true;
       }
     }
 
-    return send(res, 500, { error: "Unexpected server error. Please try again.", code: "internal_error" });
+    if (last) {
+      return send(res, last.status ?? 502, {
+        error: last.message ?? "Our AI service is busy right now. Please try again in a moment.",
+        code: last.code ?? "upstream_failure",
+      });
+    }
+
+    return send(res, 503, {
+      error: "Our AI coach is briefly unavailable. Please try again in a moment.",
+      code: "upstream_failure",
+    });
   } catch (err) {
     return send(res, 500, { error: "Unexpected server error. Please try again.", code: "internal_error" });
   }
