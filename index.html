@@ -6,22 +6,50 @@
     <title>CareerAgent.ai — AI Resume Tailor + Mock Video Interview</title>
     <meta
       name="description"
-      content="Your personal AI career agent. Tailor your resume to any job, then get grilled in a realistic video interview and receive a gamified scorecard. Free, private, no signup."
+      content="Tailor your resume to any job with AI, then practice a realistic video interview and get a scored report. Free, private, no signup."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="author" content="CareerAgent.ai" />
+    <meta
+      name="keywords"
+      content="AI resume tailor, ATS resume optimizer, mock interview, AI interview practice, resume checker, career coach, job interview practice, free resume builder"
+    />
+    <meta name="category" content="career, education, productivity" />
     <meta name="theme-color" content="#0F1115" />
     <meta name="application-name" content="CareerAgent" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="CareerAgent" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="canonical" href="https://careerai-pink.vercel.app/" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+
+    <!-- Open Graph -->
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://careerai-pink.vercel.app/" />
+    <meta property="og:site_name" content="CareerAgent.ai" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:title" content="CareerAgent.ai — Tailor your resume. Then survive the interview." />
     <meta
       property="og:description"
-      content="Free AI resume optimizer + multi-modal mock video interview with a shareable scorecard."
+      content="Free AI resume optimizer + realistic mock video interview with a shareable scorecard. No signup, no database, private by design."
     />
-    <meta property="og:image" content="/og.png" />
+    <meta property="og:image" content="https://careerai-pink.vercel.app/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="CareerAgent.ai — AI resume tailor and mock video interview scorecard" />
+
+    <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="CareerAgent.ai — Tailor your resume. Then survive the interview." />
+    <meta
+      name="twitter:description"
+      content="Free AI resume optimizer + realistic mock video interview with a shareable scorecard. No signup, private by design."
+    />
+    <meta name="twitter:image" content="https://careerai-pink.vercel.app/og.png" />
+    <meta name="twitter:image:alt" content="CareerAgent.ai — AI resume tailor and mock video interview scorecard" />
+
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link
@@ -34,14 +62,160 @@
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://careerai-pink.vercel.app/#organization",
+            "name": "CareerAgent.ai",
+            "url": "https://careerai-pink.vercel.app/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://careerai-pink.vercel.app/icon-512.png",
+              "width": 512,
+              "height": 512
+            },
+            "description": "Free AI career agent for resume tailoring and mock video interviews."
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://careerai-pink.vercel.app/#website",
+            "url": "https://careerai-pink.vercel.app/",
+            "name": "CareerAgent.ai",
+            "description": "Tailor your resume to any job with AI, then practice a realistic video interview and get a scored report.",
+            "inLanguage": "en",
+            "publisher": { "@id": "https://careerai-pink.vercel.app/#organization" }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://careerai-pink.vercel.app/#app",
+            "name": "CareerAgent.ai",
+            "alternateName": "CareerAgent",
+            "url": "https://careerai-pink.vercel.app/",
+            "description": "Free AI resume optimizer and mock video interview with a shareable scorecard.",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Any",
+            "browserRequirements": "Requires JavaScript. Requires HTML5.",
+            "inLanguage": "en",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "featureList": [
+              "AI resume tailoring for any job description",
+              "ATS keyword matching with before/after score",
+              "Realistic mock video interview with AI interviewer",
+              "Multi-modal scoring for content, vocal delivery, and body language",
+              "Shareable interview scorecard",
+              "No signup and no database"
+            ],
+            "image": "https://careerai-pink.vercel.app/og.png",
+            "screenshot": "https://careerai-pink.vercel.app/og.png",
+            "publisher": { "@id": "https://careerai-pink.vercel.app/#organization" }
+          },
+          {
+            "@type": "HowTo",
+            "@id": "https://careerai-pink.vercel.app/#howto",
+            "name": "How to tailor your resume and practice an AI video interview",
+            "description": "Use CareerAgent.ai to tailor your resume to a job, practice a realistic on-camera interview, and get a scored report.",
+            "totalTime": "PT15M",
+            "image": "https://careerai-pink.vercel.app/og.png",
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Add the job and resume",
+                "text": "Paste the job description and your current resume, or import the job from a URL."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Tailor your resume",
+                "text": "The AI rewrites your resume around the job's keywords and shows your ATS match before and after."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Practice the interview",
+                "text": "Answer five tailored questions on camera while an AI interviewer guides you."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 4,
+                "name": "Get your scorecard",
+                "text": "Review STAR content, vocal delivery, body language, and shareable feedback."
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://careerai-pink.vercel.app/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is CareerAgent.ai really free?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Resume tailoring, the mock interview, and the scorecard are free. No signup, no credit card, and no database."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does the AI tailor my resume?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Paste a job description and your resume. The AI rewrites your summary and bullets around the role's keywords, shows a before/after ATS match, and never invents experience."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What happens in the mock interview?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "You get five questions built from your tailored resume and the job. An AI interviewer asks them on camera, then scores your STAR content, vocal delivery, and body language."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do you store my resume or video?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Text and video are sent to Google Gemini only for analysis. Recordings stay in your browser's memory and are never uploaded to our servers."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do I need a webcam?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A webcam and microphone are recommended for the interview. You can still tailor your resume without them."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <noscript>
-      <div style="font-family: system-ui, sans-serif; padding: 48px 24px; text-align: center">
-        <h1>CareerAgent.ai</h1>
-        <p>Please enable JavaScript to use your AI career coach.</p>
-      </div>
+      <main style="font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 48px 24px; line-height: 1.6">
+        <h1>CareerAgent.ai — AI resume tailor and mock video interview</h1>
+        <p>
+          Tailor your resume to any job with AI, practice a realistic on-camera interview, and get a scored report.
+          Free, private, and no signup.
+        </p>
+        <h2>How it works</h2>
+        <ol>
+          <li><strong>Add the job and resume.</strong> Paste the job description and your current resume, or import the job from a URL.</li>
+          <li><strong>Tailor your resume.</strong> The AI rewrites your resume around the job's keywords and shows your ATS match before and after.</li>
+          <li><strong>Practice the interview.</strong> Answer five tailored questions on camera while an AI interviewer guides you.</li>
+          <li><strong>Get your scorecard.</strong> Review STAR content, vocal delivery, body language, and shareable feedback.</li>
+        </ol>
+        <p>Please enable JavaScript to use the interactive app.</p>
+      </main>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

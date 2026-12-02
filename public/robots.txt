@@ -1,0 +1,6 @@
+# CareerAgent.ai
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://careerai-pink.vercel.app/sitemap.xml
