@@ -9,6 +9,8 @@ import {
   decodeEntities,
   rateLimit,
   send,
+  makeGeminiError,
+  isGeminiError,
   type Req,
 } from "./core";
 
@@ -227,5 +229,19 @@ describe("send helper", () => {
     expect(res.statusCode).toBe(201);
     expect(res.headers["content-type"]).toBe("application/json; charset=utf-8");
     expect(res.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("isGeminiError", () => {
+  it("does not treat a Node error with a numeric code as a Gemini error", () => {
+    const nodeTimeout = Object.assign(new Error("The operation was aborted due to timeout"), {
+      name: "TimeoutError",
+      code: 23,
+    });
+    expect(isGeminiError(nodeTimeout)).toBe(false);
+  });
+
+  it("recognizes errors created by makeGeminiError", () => {
+    expect(isGeminiError(makeGeminiError("timeout", "timed out", 504))).toBe(true);
   });
 });

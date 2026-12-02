@@ -188,6 +188,25 @@ describe("/api/gemini", () => {
     expect(JSON.parse(String(res.body)).code).toBe("upstream_failure");
   });
 
+  it("maps a Node TimeoutError to a friendly 504", async () => {
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), {
+      name: "TimeoutError",
+      code: 23,
+    });
+    fetchMock.mockRejectedValue(timeout);
+
+    const res = makeRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({ contents: [{ parts: [{ text: "hi" }] }] });
+    await handler(rawReq, res);
+
+    expect(res.statusCode).toBe(504);
+    const body = JSON.parse(String(res.body));
+    expect(body.code).toBe("timeout");
+    expect(body.error).toContain("timed out");
+    expect(body.attempts.every((a: { code?: string }) => a.code === "timeout")).toBe(true);
+  });
+
   it("does not fall back when the upstream rejects the payload", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: { message: "bad" } }, 400));
     const res = makeRes();
