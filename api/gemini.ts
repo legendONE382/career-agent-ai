@@ -31,11 +31,17 @@ import {
 const DEFAULT_MODEL = "gemini-flash-latest";
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const MAX_BODY_BYTES = 4_400_000; // Vercel's request body limit is 4.5 MB
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 4;
 const FIRST_TIMEOUT_MS = 45_000;
 const FALLBACK_TIMEOUT_MS = 15_000;
 const MODEL_LIST_TIMEOUT_MS = 6_000;
 const REQUEST_BUDGET_MS = 55_000;
+const DEFAULT_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-flash-lite-latest",
+  "gemini-pro-latest",
+];
 
 const ALLOWED_MIME =
   /^(video\/(webm|mp4)|image\/(png|jpeg|webp)|audio\/(webm|mp4|mpeg|wav|x-wav|ogg)|application\/pdf)$/;
@@ -167,6 +173,8 @@ function uniqueModels(models: string[]): string[] {
 
 function scoreModel(name: string): number {
   // Aliases are the most reliable targets across API-key/project restrictions.
+  if (/3\.5-flash-lite/.test(name)) return 330;
+  if (/3\.5-flash/.test(name)) return 320;
   if (name === "gemini-flash-lite-latest") return 300;
   if (name === "gemini-pro-latest") return 290;
   if (name === "gemini-flash-latest") return 280;
@@ -322,9 +330,11 @@ export default async function handler(req: Req, res: ServerResponse) {
     const payload = buildPayload(body as GenRequestBody);
     const deadline = Date.now() + REQUEST_BUDGET_MS;
 
-    let candidates = uniqueModels([configured]);
+    let candidates = uniqueModels([configured, ...DEFAULT_FALLBACK_MODELS]);
     let discovered = false;
     let last: ModelAttempt | null = null;
+    let best: ModelAttempt | null = null;
+    const rank = (s?: number) => (s === 429 ? 4 : s === 503 ? 3 : s === 504 ? 2 : s === 502 ? 1 : 0);
     const attempts: { model: string; status?: number; code?: GeminiErrorCode; detail?: string }[] = [];
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -334,7 +344,7 @@ export default async function handler(req: Req, res: ServerResponse) {
       if (attempt >= candidates.length) {
         if (discovered || deadline - Date.now() < MODEL_LIST_TIMEOUT_MS + 3_000) break;
         const available = await listFallbackModels(key);
-        candidates = uniqueModels([configured, ...available]).slice(0, MAX_ATTEMPTS);
+        candidates = uniqueModels([configured, ...DEFAULT_FALLBACK_MODELS, ...available]).slice(0, MAX_ATTEMPTS);
         discovered = true;
         if (attempt >= candidates.length) break;
       }
@@ -346,6 +356,7 @@ export default async function handler(req: Req, res: ServerResponse) {
       const result = await callModel(key, model, payload, timeoutMs);
       if (result.ok) return send(res, 200, { text: result.text });
       last = result;
+      if (!best || rank(result.status) > rank(best.status)) best = result;
       attempts.push({ model, status: result.status, code: result.code, detail: result.detail });
 
       // A bad payload or auth failure won't be fixed by another model.
@@ -353,15 +364,18 @@ export default async function handler(req: Req, res: ServerResponse) {
 
       if (attempt === 0 && !discovered && deadline - Date.now() > MODEL_LIST_TIMEOUT_MS + 3_000) {
         const available = await listFallbackModels(key);
-        candidates = uniqueModels([configured, ...available]).slice(0, MAX_ATTEMPTS);
+        candidates = uniqueModels([configured, ...DEFAULT_FALLBACK_MODELS, ...available]).slice(0, MAX_ATTEMPTS);
         discovered = true;
       }
     }
 
-    if (last) {
-      return send(res, last.status ?? 502, {
-        error: last.message ?? "Our AI service is busy right now. Please try again in a moment.",
-        code: last.code ?? "upstream_failure",
+    // If the last model was simply retired (404), surface a transient 503/429
+    // from an earlier model instead of masking the real outage as "not configured".
+    const finalError = last && last.status === 404 && best ? best : last;
+    if (finalError) {
+      return send(res, finalError.status ?? 502, {
+        error: finalError.message ?? "Our AI service is busy right now. Please try again in a moment.",
+        code: finalError.code ?? "upstream_failure",
         attempts,
       });
     }
