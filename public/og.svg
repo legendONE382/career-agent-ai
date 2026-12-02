@@ -1,0 +1,47 @@
+<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0F1115"/>
+      <stop offset="1" stop-color="#1B2028"/>
+    </linearGradient>
+    <linearGradient id="lime" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#D9FF7A"/>
+      <stop offset="1" stop-color="#A8E83A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.82" cy="0.2" r="0.6">
+      <stop offset="0" stop-color="#C8F560" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#C8F560" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <g opacity="0.06" stroke="#C8F560" stroke-width="1">
+    <path d="M0 120h1200M0 240h1200M0 360h1200M0 480h1200M0 600h1200"/>
+    <path d="M120 0v630M240 0v630M360 0v630M480 0v630M600 0v630M720 0v630M840 0v630M960 0v630M1080 0v630"/>
+  </g>
+  <rect x="72" y="64" width="64" height="64" rx="18" fill="url(#lime)"/>
+  <path d="M104 80l6.4 17.6L128 104l-17.6 6.4L104 128l-6.4-17.6L80 104l17.6-6.4z" fill="#0F1115"/>
+  <text x="152" y="108" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" fill="#F7F4EC">CareerAgent.ai</text>
+  <text x="72" y="244" font-family="Arial, Helvetica, sans-serif" font-size="68" font-weight="800" fill="#F7F4EC">Tailor your resume.</text>
+  <text x="72" y="326" font-family="Arial, Helvetica, sans-serif" font-size="68" font-weight="800" fill="#F7F4EC">Then survive</text>
+  <text x="72" y="408" font-family="Arial, Helvetica, sans-serif" font-size="68" font-weight="800" fill="#C8F560">the interview.</text>
+  <text x="72" y="466" font-family="Arial, Helvetica, sans-serif" font-size="25" fill="#B9B4A8">Free AI resume optimizer + mock video interview.</text>
+  <rect x="820" y="150" width="308" height="350" rx="28" fill="#14181F" stroke="#2A303A" stroke-width="2"/>
+  <text x="852" y="198" font-family="Arial, Helvetica, sans-serif" font-size="13" letter-spacing="3" fill="#8D948F">SCORECARD</text>
+  <circle cx="902" cy="286" r="46" fill="none" stroke="#2A303A" stroke-width="10"/>
+  <circle cx="902" cy="286" r="46" fill="none" stroke="#C8F560" stroke-width="10" stroke-linecap="round" stroke-dasharray="220 289" transform="rotate(-90 902 286)"/>
+  <text x="902" y="298" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="34" font-weight="700" fill="#F7F4EC">87</text>
+  <text x="966" y="274" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#F7F4EC">Interview Ace</text>
+  <text x="966" y="300" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#8D948F">ATS match 54% → 91%</text>
+  <text x="852" y="360" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#B9B4A8">Content (STAR)</text>
+  <rect x="852" y="372" width="244" height="8" rx="4" fill="#2A303A"/>
+  <rect x="852" y="372" width="220" height="8" rx="4" fill="#C8F560"/>
+  <text x="852" y="406" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#B9B4A8">Vocal delivery</text>
+  <rect x="852" y="418" width="244" height="8" rx="4" fill="#2A303A"/>
+  <rect x="852" y="418" width="198" height="8" rx="4" fill="#7ED957"/>
+  <text x="852" y="452" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#B9B4A8">Body language</text>
+  <rect x="852" y="464" width="244" height="8" rx="4" fill="#2A303A"/>
+  <rect x="852" y="464" width="190" height="8" rx="4" fill="#7ED957"/>
+  <text x="72" y="566" font-family="Arial, Helvetica, sans-serif" font-size="22" fill="#8D948F">careerai-pink.vercel.app</text>
+  <text x="1128" y="566" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#8D948F">Free · No signup · Private</text>
+</svg>

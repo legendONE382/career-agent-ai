@@ -429,6 +429,31 @@ export function SetupView(p: Props) {
         </div>
       </section>
 
+      {/* ───────── FAQ ───────── */}
+      <section id="faq" className="mx-auto max-w-6xl px-4 py-14 sm:px-6" aria-labelledby="faq-heading">
+        <Eyebrow>FAQ</Eyebrow>
+        <h2 id="faq-heading" className="mt-1 font-display text-3xl font-bold tracking-tight sm:text-4xl">
+          Questions, answered.
+        </h2>
+        <div className="mt-8 grid gap-3 md:grid-cols-2">
+          {[
+            { q: "Is CareerAgent.ai really free?", a: "Yes. Resume tailoring, the mock interview, and the scorecard are free. No signup, no credit card, and no database." },
+            { q: "How does the AI tailor my resume?", a: "Paste a job description and your resume. The AI rewrites your summary and bullets around the role's keywords, shows a before/after ATS match, and never invents experience." },
+            { q: "What happens in the mock interview?", a: "You get five questions built from your tailored resume and the job. An AI interviewer asks them on camera, then scores your STAR content, vocal delivery, and body language." },
+            { q: "Do you store my resume or video?", a: "No. Text and video are sent to Google Gemini only for analysis. Recordings stay in your browser's memory and are never uploaded to our servers." },
+            { q: "Do I need a webcam?", a: "A webcam and microphone are recommended for the interview. You can still tailor your resume without them." },
+          ].map((f) => (
+            <details key={f.q} className="group rounded-2xl border border-ink/10 bg-white/70 p-5 open:shadow-lg open:shadow-ink/5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-display text-lg font-bold [&::-webkit-details-marker]:hidden">
+                {f.q}
+                <Icon name="chevronDown" className="size-4 shrink-0 text-ink/40 transition group-open:rotate-180" />
+              </summary>
+              <p className="mt-3 text-sm leading-relaxed text-ink/65">{f.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
       {/* ───────── History ───────── */}
       {p.sessions.length > 0 && (
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
@@ -498,6 +523,9 @@ export function SetupView(p: Props) {
           <button onClick={p.onPrivacy} className="font-medium underline decoration-ink/20 underline-offset-4 hover:text-ink">
             Privacy
           </button>
+          <a href="#faq" className="font-medium underline decoration-ink/20 underline-offset-4 hover:text-ink">
+            FAQ
+          </a>
           <a href="#start" className="font-medium underline decoration-ink/20 underline-offset-4 hover:text-ink">
             New interview
           </a>
