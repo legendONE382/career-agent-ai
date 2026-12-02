@@ -309,7 +309,7 @@ export function makeGeminiError(code: GeminiErrorCode, message: string, status?:
 }
 
 export function isGeminiError(e: unknown): e is GeminiError {
-  return e instanceof Error && (e as GeminiError).code !== undefined;
+  return e instanceof Error && e.name === "GeminiError" && typeof (e as GeminiError).code === "string";
 }
 
 export function mapGeminiHttpError(status: number, data: unknown, raw: string): GeminiError {

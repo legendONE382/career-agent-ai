@@ -24,23 +24,28 @@ import {
   fetchWithTimeout,
   mapGeminiHttpError,
   makeGeminiError,
-  type GeminiError,
+  isGeminiError,
   type GeminiErrorCode,
 } from "./core.js";
 
 const DEFAULT_MODEL = "gemini-flash-latest";
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const MAX_BODY_BYTES = 4_400_000; // Vercel's request body limit is 4.5 MB
-const MAX_ATTEMPTS = 4;
+const MAX_ATTEMPTS = 8;
 const FIRST_TIMEOUT_MS = 45_000;
-const FALLBACK_TIMEOUT_MS = 15_000;
+const FALLBACK_TIMEOUT_MS = 12_000;
 const MODEL_LIST_TIMEOUT_MS = 6_000;
 const REQUEST_BUDGET_MS = 55_000;
 const DEFAULT_FALLBACK_MODELS = [
+  "gemini-3.8-flash-lite",
+  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.5-flash",
-  "gemini-flash-lite-latest",
+  "gemini-3.5-pro",
   "gemini-pro-latest",
+  "gemini-2.5-pro",
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-lite",
 ];
 
 const ALLOWED_MIME =
@@ -63,8 +68,6 @@ interface GeminiResponse {
   promptFeedback?: { blockReason?: string };
   candidates?: GeminiCandidate[];
 }
-
-const isGeminiError = (e: unknown): e is GeminiError => e instanceof Error && (e as GeminiError).code !== undefined;
 
 /** Validate the incoming generateContent payload shape. */
 function validatePayload(body: GenRequestBody): string | null {
@@ -173,9 +176,16 @@ function uniqueModels(models: string[]): string[] {
 
 function scoreModel(name: string): number {
   // Aliases are the most reliable targets across API-key/project restrictions.
+  if (/3\.8-flash-lite/.test(name)) return 360;
+  if (/3\.8-flash/.test(name)) return 355;
+  if (/3\.8-pro/.test(name)) return 350;
   if (/3\.5-flash-lite/.test(name)) return 330;
+  if (/3\.5-pro/.test(name)) return 325;
   if (/3\.5-flash/.test(name)) return 320;
-  if (name === "gemini-flash-lite-latest") return 300;
+  if (/2\.5-pro/.test(name)) return 310;
+  if (/2\.0-flash-lite/.test(name)) return 305;
+  if (/2\.0-flash/.test(name)) return 300;
+  if (name === "gemini-flash-lite-latest") return 295;
   if (name === "gemini-pro-latest") return 290;
   if (name === "gemini-flash-latest") return 280;
 
@@ -284,7 +294,11 @@ async function callModel(
     if (isGeminiError(err)) {
       return { ok: false, status: err.status ?? 502, code: err.code, message: err.message, detail: err.message };
     }
-    const timedOut = err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError");
+    const errName =
+      typeof err === "object" && err !== null && "name" in err ? String((err as { name: unknown }).name) : "";
+    const errMessage = err instanceof Error ? err.message : String(err);
+    const timedOut =
+      errName === "TimeoutError" || errName === "AbortError" || /timed? ?out|aborted/i.test(errMessage);
     return {
       ok: false,
       status: timedOut ? 504 : 502,
@@ -292,7 +306,7 @@ async function callModel(
       message: timedOut
         ? "Gemini request timed out."
         : "We couldn't reach our AI service. Please try again in a moment.",
-      detail: err instanceof Error ? err.message : String(err),
+      detail: errMessage,
     };
   }
 }
@@ -369,9 +383,10 @@ export default async function handler(req: Req, res: ServerResponse) {
       }
     }
 
-    // If the last model was simply retired (404), surface a transient 503/429
-    // from an earlier model instead of masking the real outage as "not configured".
-    const finalError = last && last.status === 404 && best ? best : last;
+    // Prefer the most actionable failure (503/429 over 404/502). Keep a
+    // payload/auth rejection as-is so the client can fix or stop retrying.
+    const reject = last && (last.status === 400 || last.status === 401 || last.status === 403);
+    const finalError = reject ? last : best ?? last;
     if (finalError) {
       return send(res, finalError.status ?? 502, {
         error: finalError.message ?? "Our AI service is busy right now. Please try again in a moment.",

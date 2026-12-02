@@ -1,6 +1,6 @@
 /* CareerAgent service worker — offline shell + runtime asset caching.
    API calls are NEVER cached or intercepted. */
-const VERSION = "v3";
+const VERSION = "v4";
 const STATIC = `careeragent-static-${VERSION}`;
 const RUNTIME = `careeragent-runtime-${VERSION}`;
 const CORE = [
