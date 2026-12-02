@@ -143,14 +143,14 @@ describe("/api/gemini", () => {
         return jsonResponse({
           models: [
             { name: "models/gemini-flash-latest", supportedGenerationMethods: ["generateContent"] },
-            { name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
           ],
         });
       }
       if (u.includes("gemini-flash-latest:generateContent")) {
         return jsonResponse({ error: { message: "quota" } }, 429);
       }
-      if (u.includes("gemini-2.5-flash:generateContent")) {
+      if (u.includes("gemini-3.5-flash-lite:generateContent")) {
         return jsonResponse({ candidates: [{ content: { parts: [{ text: "fallback ok" }] } }] });
       }
       return jsonResponse({}, 500);
@@ -165,7 +165,27 @@ describe("/api/gemini", () => {
     expect(JSON.parse(String(res.body)).text).toBe("fallback ok");
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls.some((u) => u.includes("gemini-flash-latest:generateContent"))).toBe(true);
-    expect(urls.some((u) => u.includes("gemini-2.5-flash:generateContent"))).toBe(true);
+    expect(urls.some((u) => u.includes("gemini-3.5-flash-lite:generateContent"))).toBe(true);
+  });
+
+  it("reports a transient 503 instead of a retired-model 404", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const u = String(url);
+      if (u.includes("pageSize=1000")) return jsonResponse({ models: [] });
+      if (u.includes("gemini-flash-latest:generateContent")) return jsonResponse({ error: { message: "high demand" } }, 503);
+      if (u.includes("gemini-3.5-flash-lite:generateContent")) return jsonResponse({ error: { message: "high demand" } }, 503);
+      if (u.includes("gemini-3.5-flash:generateContent")) return jsonResponse({ error: { message: "high demand" } }, 503);
+      if (u.includes("gemini-flash-lite-latest:generateContent")) return jsonResponse({ error: { message: "retired" } }, 404);
+      return jsonResponse({}, 500);
+    });
+
+    const res = makeRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({ contents: [{ parts: [{ text: "hi" }] }] });
+    await handler(rawReq, res);
+
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(String(res.body)).code).toBe("upstream_failure");
   });
 
   it("does not fall back when the upstream rejects the payload", async () => {
