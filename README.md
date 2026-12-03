@@ -1,83 +1,84 @@
+<div align="center">
+
 # CareerAgent.ai
 
-**A private, AI-powered career coach—from resume tailoring to interview practice.**
+### Tailor your resume. Practice the interview. Walk in prepared.
 
-CareerAgent.ai helps you prepare for a specific role with a tailored resume, role-focused mock interviews, and actionable feedback on recorded answers. It runs in the browser, requires no account, and stores your history locally on your device.
+**A free, browser-based AI career coach that takes you from a job description to a role-specific resume and realistic mock interview—without an account or database.**
 
-## Features
+[**Try the live app →**](https://careerai-pink.vercel.app/) · [Report a bug](https://github.com/legendONE382/career-agent-ai/issues) · [Request a feature](https://github.com/legendONE382/career-agent-ai/issues)
 
-- **Smart resume tailoring** — Import a job description or supported job-posting URL, provide your resume as text or a PDF, and generate a stronger, job-specific resume.
-- **ATS comparison** — View estimated match scores before and after tailoring.
-- **Targeted interview questions** — Generate five questions based on your tailored resume and the selected role.
-- **Browser voice prompts** — Read questions aloud with `speechSynthesis`.
-- **On-camera practice** — Record answers with `MediaRecorder`, with lightweight recordings kept in memory.
-- **Multimodal AI feedback** — Gemini analyzes STAR structure, pacing, filler words, eye contact, and posture.
-- **Background analysis** — Continue the interview while previous answers are processed.
-- **Professional scorecards** — Review overall scores, tiers, badges, transcripts, highlighted fillers, suggested rewrites, answer replays, and spoken feedback.
-- **Built-in sharing** — Copy a LinkedIn-ready post or download a PNG share card.
-- **Private local history** — Save scorecards and reopen them through `localStorage`.
-- **Installable PWA** — Use CareerAgent.ai as an app on supported desktop and mobile browsers.
+[![CareerAgent.ai](https://careerai-pink.vercel.app/og.png)](https://careerai-pink.vercel.app/)
 
-## Tech overview
+[![GitHub stars](https://img.shields.io/github/stars/legendONE382/career-agent-ai?style=social)](https://github.com/legendONE382/career-agent-ai/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/legendONE382/career-agent-ai?style=social)](https://github.com/legendONE382/career-agent-ai/network/members)
+[![React 19](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)](https://react.dev/)
+[![Gemini](https://img.shields.io/badge/AI-Google%20Gemini-4285F4?logo=googlegemini&logoColor=white)](https://ai.google.dev/)
+[![Deploy on Vercel](https://img.shields.io/badge/Deploy-Vercel-black?logo=vercel)](https://vercel.com/new)
 
-- Vite and modern browser APIs
-- Google Gemini for text and multimodal analysis
-- Vercel serverless functions as an API proxy
-- `MediaRecorder` for interview recording
-- `speechSynthesis` for spoken questions and feedback
-- Service worker caching for the app shell and offline history
-- Browser `localStorage` with no accounts or database
+</div>
 
-## Privacy
+---
 
-CareerAgent.ai is designed to keep routine user data on the user's device:
+## Your next interview, better prepared
 
-- Resume text, job details, scorecards, and history are stored in browser `localStorage`.
-- Recordings remain in memory and are not saved as media files by the app.
-- Interview recordings are sent to Google Gemini for analysis.
-- Google's free-tier terms may allow submitted content to be used to improve its products. Avoid submitting sensitive information if that is not acceptable.
-- The Privacy dialog lets users clear locally stored app data.
+Most interview prep tools stop at generic questions. CareerAgent.ai starts with **the job you actually want** and **the experience you actually have**—then helps you practice telling that story.
 
-## Deploy to Vercel
+1. **Bring the job and your resume.** Paste a job description or import a supported public job-posting link. Add your resume as text or PDF.
+2. **Make your resume role-specific.** Get an AI-tailored version and compare estimated ATS matches before and after.
+3. **Practice questions that fit.** Generate five interview questions from the job and your tailored resume.
+4. **Answer on camera.** Record short answers in the browser, then continue while previous responses are analyzed in the background.
+5. **Leave with a plan.** Review your scorecard, transcript, filler words, suggested rewrites, and answer replays. Copy a LinkedIn-ready post or create a PNG share card.
 
-### 1. Create a Gemini API key
+> ATS match scores are estimates intended to help compare a resume with a job description—not a guarantee of passing any employer's screening system. Always review AI-generated content for accuracy and never submit claims that you cannot support.
 
-Get a free API key from [Google AI Studio](https://aistudio.google.com/apikey).
+## Why CareerAgent.ai?
 
-### 2. Import the project
+- **One connected workflow** — Resume tailoring informs the interview, so you do not start over with generic prompts.
+- **More than a transcript** — Gemini evaluates answer structure, pacing, fillers, eye contact, and posture.
+- **No waiting between answers** — Continue the interview while earlier responses are being analyzed.
+- **Private by design** — No account, database, analytics, or tracking. Saved history stays in the browser.
+- **Share only what you choose** — Replay your answers, copy feedback, or export a visual scorecard.
+- **Installable PWA** — Use supported browsers like an app and keep cached history available offline.
 
-Push this repository to GitHub, then in Vercel:
+## Try it now
 
-1. Select **Add New → Project**.
-2. Import the GitHub repository.
-3. Leave the Vite framework detection unchanged unless your project settings require otherwise.
+**[Open the live app](https://careerai-pink.vercel.app/)** — no signup required. The app also offers a sample interview if the AI service is temporarily unavailable.
 
-### 3. Configure environment variables
+## What it does
 
-Under **Settings → Environment Variables**, add:
+| Workflow | What you get |
+| --- | --- |
+| Resume tailoring | Job-specific rewrite from your resume and job description |
+| PDF / text support | Paste text or upload a PDF resume |
+| ATS comparison | Estimated match score before and after tailoring |
+| Resume export | Markdown, HTML, or print to PDF |
+| Job interview prep | Five questions derived from the tailored resume and role |
+| Voice prompts | Browser-generated speech with `speechSynthesis` |
+| Video answers | Browser recording with `MediaRecorder` |
+| Multimodal feedback | STAR content, pacing, fillers, eye contact, and posture |
+| Scorecard | Tier, badges, transcripts, rewrites, replays, and spoken feedback |
+| Sharing | LinkedIn-ready copy and downloadable PNG share card |
+| History | Browser-local scorecards and history with no account |
 
-| Variable | Value | Required |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | Your Google AI Studio API key | Yes |
-| `GEMINI_MODEL` | `gemini-flash-latest` | No |
+## Run your own instance
 
-`gemini-flash-latest` is the default model alias. Redeploy after adding or changing environment variables.
+### Deploy to Vercel
 
-### 4. Deploy
+1. Fork this repository or push it to GitHub.
+2. Import the repository in [Vercel](https://vercel.com/new). Vercel detects Vite automatically.
+3. Under **Project Settings → Environment Variables**, add:
 
-Start the deployment. The browser communicates with `/api/gemini`, while `GEMINI_API_KEY` remains server-side and is not exposed in the client bundle.
+   | Variable | Value | Required |
+   | --- | --- | --- |
+   | `GEMINI_API_KEY` | Your [Google AI Studio API key](https://aistudio.google.com/apikey) | Yes |
+   | `GEMINI_MODEL` | `gemini-flash-latest` | No; this is the default |
 
-The header displays **AI online** when the server is configured and **Reconnecting** or an error state when it is not reachable. If the indicator stays in a reconnecting state, verify `GEMINI_API_KEY` and inspect the Vercel Function Logs.
+4. Deploy. Redeploy if you add or change environment variables after the first deployment.
 
-## Run locally
+The browser communicates with `/api/gemini`, while the Gemini key remains server-side and is not included in the public bundle.
 
-### Prerequisites
-
-- Node.js
-- npm
-- A Google AI Studio API key
-
-### Standard Vite setup
+### Local development
 
 ```bash
 npm install
@@ -85,96 +86,83 @@ cp .env.example .env
 npm run dev
 ```
 
-To test only the browser-side development flow, add:
+For local browser-only development, add this to `.env`:
 
-```env
-VITE_GEMINI_API_KEY=your_local_api_key
+```dotenv
+VITE_GEMINI_API_KEY=your-local-gemini-api-key
+VITE_GEMINI_MODEL=gemini-flash-latest
 ```
 
-> `VITE_*` variables are bundled into browser code and are publicly visible. Use browser-side keys only for local development, never in a public deployment.
+> **Do not use `VITE_GEMINI_API_KEY` in a public deployment.** Vite includes `VITE_*` values in browser code. Deployed instances should use `GEMINI_API_KEY` through the serverless proxy.
 
-### Test the serverless proxy
+To test the real server-side integration locally:
 
 ```bash
 npx vercel dev
 ```
 
-Add the server-side key to `.env`:
-
-```env
-GEMINI_API_KEY=your_api_key
-GEMINI_MODEL=gemini-flash-latest
-```
+Set `GEMINI_API_KEY` and optionally `GEMINI_MODEL` in `.env` for this mode.
 
 Camera and microphone access require HTTPS or `localhost`.
 
-## Custom domain
+## Privacy & data
 
-In Vercel, open **Settings → Domains**, add the domain, and follow the supplied DNS instructions. A typical setup uses:
+- **No account or database.** Resume text, job details, scorecards, and history are saved in browser `localStorage`.
+- **AI processing.** Relevant resume/job content and recorded answer responses are sent to Google Gemini for analysis.
+- **Memory-only recordings.** Video recordings are held in browser memory and are not saved as files by the app.
+- **Third-party terms apply.** Google's free-tier terms may allow submitted content to be used to improve its products. Avoid submitting sensitive information you do not want sent to Google.
+- **Clear local data.** The in-app Privacy dialog lets you remove saved browser data.
 
-- An `A` record for the root domain
-- A `CNAME` record for `www`
+The server-side proxy keeps the API key private, but it does not prevent prompts or recordings from being processed by Gemini. Review Google's current [Gemini API terms](https://ai.google.dev/gemini-api/terms) before submitting sensitive information.
 
-Vercel provisions HTTPS automatically.
+## Security & limits
 
-## Install the PWA
+- Gemini requests pass through same-origin serverless functions that validate request fields, media types, and payload sizes.
+- API functions apply same-origin checks and best-effort per-IP rate limiting. Higher-traffic deployments should add WAF rules or a shared persistent limiter.
+- The job importer blocks private/internal network destinations and revalidates redirects.
+- Vercel's request limit is approximately 4.5 MB, so answers are recorded at low bitrate and capped at 90 seconds.
+- Gemini free-tier quotas apply; `429` and `503` responses are retried with backoff, and failed answers can be retried manually.
+- Login-walled and JavaScript-only job pages may not import. In those cases, paste the job description directly.
 
-CareerAgent.ai includes a web app manifest and service worker with application icons. Supported browsers may display an install prompt after the visitor has used the app.
+## Install as a PWA
 
-- Chrome, Edge, and Android can show the native install prompt.
-- iOS Safari provides guided **Add to Home Screen** instructions.
-- Install dismissal is remembered for 30 days.
-- The app shell and fonts are cached.
-- API responses are not cached.
-- Saved scorecards and history remain available offline on the device where they were stored.
+CareerAgent.ai includes a web app manifest and service worker. Supported browsers offer an install prompt or a browser-menu install option. Chrome, Edge, and Android support native installation; iOS Safari provides guided **Add to Home Screen** instructions.
 
-To publish an update, increment `VERSION` in `public/sw.js` so old caches are refreshed and removed.
+The app shell and fonts are cached for offline use. API calls are not cached, and saved history remains available on the device where it was stored.
 
-## Security and limits
+When publishing an app-shell update, increment `VERSION` in `public/sw.js` so browsers refresh old caches.
 
-- Gemini requests pass through a same-origin serverless proxy.
-- Payload fields, media types, and upload sizes are validated before forwarding.
-- API functions use best-effort per-IP rate limiting.
-- The job importer rejects private and internal network addresses and re-validates redirects.
-- Response sizes are capped to reduce serverless abuse and SSRF risk.
-- Vercel and browser security headers restrict third-party content, framing, and device permissions.
-- Vercel's request limit is approximately 4.5 MB.
-- Recorded answers are limited to 90 seconds and encoded at a low bitrate.
-- Gemini free-tier accounts may encounter per-minute or daily quotas.
-- Temporary `429` and `503` responses are retried with backoff; failed answers can be retried manually.
+## Built with
 
-For high-traffic deployments, use Vercel WAF rules or a shared, persistent rate limiter rather than relying only on per-instance serverless limits.
+[React 19](https://react.dev/) · [Vite](https://vite.dev/) · [TypeScript](https://www.typescriptlang.org/) · [Google Gemini](https://ai.google.dev/) · [Vercel Functions](https://vercel.com/docs/functions) · [Tailwind CSS](https://tailwindcss.com/) · [Vitest](https://vitest.dev/)
 
-## Job-link support
-
-The `/api/job` importer supports public pages that expose job data in HTML or JSON-LD. LinkedIn, login-walled pages, and JavaScript-only experiences may not be readable. Paste the job description directly whenever automatic import fails.
-
-## Project structure
+## Project layout
 
 ```text
 api/                 Vercel serverless functions
-  gemini.ts          Secure Gemini API proxy
-  health.ts          Server-key health check
-  job.ts             SSRF-hardened job URL importer
+  gemini.ts          Gemini API proxy
+  health.ts          AI service health check
+  job.ts             Public job-posting importer
 src/lib/             Gemini client, prompts, scoring, speech, recording, and storage
 src/components/      Setup, review, lobby, interview, analysis, and results views
-public/              PWA manifest, service worker, icons, and public assets
+public/              PWA manifest, service worker, icons, and assets
 vercel.json          Function configuration and security headers
 .env.example         Documented environment variables
 ```
 
 ## Contributing
 
-Contributions are welcome.
+Ideas, bug reports, and pull requests are welcome—especially improvements for accessibility, privacy, feedback quality, and browser support.
 
-Before opening a pull request:
+- [Open an issue](https://github.com/legendONE382/career-agent-ai/issues) with reproduction steps or a focused feature proposal.
+- Keep API keys and credentials out of source control.
+- Test camera and microphone changes over HTTPS or `localhost`.
+- Explain the user problem and testing performed in every pull request.
 
-1. Explain the user problem or improvement.
-2. Keep API keys and credentials out of source control.
-3. Test the affected flow locally.
-4. Test camera and microphone behavior over HTTPS or `localhost`.
-5. Include clear reproduction steps for bug fixes.
+## Support the project
+
+If CareerAgent.ai helps you feel more prepared, **[give the repository a star](https://github.com/legendONE382/career-agent-ai/stargazers)** or share the [live app](https://careerai-pink.vercel.app/) with someone preparing for an interview.
 
 ## License
 
-No license is specified in this repository yet. Until a license is added, standard copyright restrictions apply. Consult the repository owner before copying or distributing the project.
+No license is currently specified in this repository. Until the owner adds a license, standard copyright restrictions apply. Ask before reusing or distributing the code.
