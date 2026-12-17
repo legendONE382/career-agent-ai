@@ -12,6 +12,11 @@ export type Req = IncomingMessage & { body?: unknown };
 
 /** Consistent JSON response helper. */
 export function send(res: ServerResponse, status: number, body: unknown) {
+  // A stream may already have committed headers; never throw from a late error path.
+  if (res.headersSent || res.writableEnded) {
+    if (!res.writableEnded) res.end();
+    return;
+  }
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");

@@ -356,6 +356,61 @@ export function MeterBar({ value, dark = false, height = 8 }: { value: number; d
   );
 }
 
+/** Live progress track for streaming AI work — updates without the 1s catch-up lag. */
+export function StreamBar({
+  value,
+  dark = false,
+  height = 8,
+  className,
+}: {
+  value: number;
+  dark?: boolean;
+  height?: number;
+  className?: string;
+}) {
+  const pct = Math.max(0, Math.min(100, Math.round(value)));
+  return (
+    <div
+      className={cn("w-full overflow-hidden rounded-full", dark ? "bg-white/12" : "bg-ink/10", className)}
+      style={{ height }}
+      role="progressbar"
+      aria-valuenow={pct}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={`${pct}% complete`}
+    >
+      <div
+        className={cn(
+          "relative h-full rounded-full transition-[width] duration-200 ease-out",
+          dark ? "bg-lime" : "bg-lime-deep",
+        )}
+        style={{ width: `${pct}%` }}
+      >
+        <span
+          className="absolute inset-0 animate-shimmer rounded-full"
+          style={{
+            background: "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.5) 50%, transparent 100%)",
+            backgroundSize: "200% 100%",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Big, glanceable percentage used on AI working screens. */
+export function ProgressNumber({ value, dark = false, className }: { value: number; dark?: boolean; className?: string }) {
+  return (
+    <span
+      className={cn("font-display text-4xl font-extrabold tabular-nums", dark ? "text-lime" : "text-ink", className)}
+      aria-hidden="true"
+    >
+      {Math.round(Math.max(0, Math.min(100, value)))}
+      <span className="text-xl">%</span>
+    </span>
+  );
+}
+
 export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn("inline-flex size-9 items-center justify-center rounded-xl bg-ink text-lime", className)}>

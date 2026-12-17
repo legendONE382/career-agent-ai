@@ -80,6 +80,25 @@ describe("/api/health", () => {
     expect(body.message).toContain("not set");
   });
 
+  it("answers quick checks from config without calling Google", async () => {
+    process.env.GEMINI_API_KEY = "test-key";
+    process.env.GEMINI_MODEL = "gemini-flash-latest";
+    const res = makeRes();
+    await handler({ url: "/api/health?quick=1" } as any, res);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const body = JSON.parse(String(res.body));
+    expect(body.status).toBe("operational");
+    expect(body.quick).toBe(true);
+    expect(body.model).toBe("gemini-flash-latest");
+  });
+
+  it("still reports not_configured for quick checks without a key", async () => {
+    const res = makeRes();
+    await handler({ url: "/api/health?quick=1" } as any, res);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(String(res.body)).status).toBe("not_configured");
+  });
+
   it("reports operational when key works and model is available", async () => {
     process.env.GEMINI_API_KEY = "test-key";
     process.env.GEMINI_MODEL = "gemini-flash-latest";

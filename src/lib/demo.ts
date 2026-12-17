@@ -1,6 +1,6 @@
 /* Demo mode: simulated AI so the whole flow can be explored without an API key. */
 import type { AnswerAnalysis, Question, TailorResult } from "../types";
-import { sleep } from "./utils";
+import { pulseProgress } from "./utils";
 
 export const SAMPLE_JOB = `Senior Frontend Engineer — Lumen Analytics (Remote, US)
 
@@ -85,13 +85,16 @@ function textToMarkdown(resume: string): string {
   return out.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
-export async function demoTailor(job: string, resume: string): Promise<TailorResult> {
-  await sleep(1400);
+function buildDemoTailor(job: string, resume: string): TailorResult {
   const kws = keywords(job);
   const lowerResume = resume.toLowerCase();
   const matched = kws.filter((k) => lowerResume.includes(k));
   const missing = kws.filter((k) => !lowerResume.includes(k));
-  const title = (job.split(/\r?\n/).find((l) => l.trim()) || "Target role").replace(/\s+[—–-]\s+.*$/, "").trim().slice(0, 70);
+  const title = (job.split(/\r?\n/).find((l) => l.trim()) || "Target role")
+    .replace(/\s+[—–-]\s+.*$/, "")
+    .split(/[.;|]/)[0]
+    .trim()
+    .slice(0, 70);
   const company = /—\s*([^(\n]+)/.exec(job.split(/\r?\n/)[0] || "")?.[1]?.trim() ?? "";
   const before = Math.min(78, Math.max(38, Math.round((matched.length / Math.max(kws.length, 1)) * 100)));
   const summaryLine = `## Summary\nResults-driven professional targeting the ${title} role, bringing hands-on experience in ${matched
@@ -116,8 +119,23 @@ export async function demoTailor(job: string, resume: string): Promise<TailorRes
   };
 }
 
-export async function demoQuestions(jobTitle: string): Promise<Question[]> {
-  await sleep(1000);
+/** Replays the rewrite progressively so the sample feels like a live stream. */
+export async function demoTailor(
+  job: string,
+  resume: string,
+  onProgress?: (p: { pct: number; resumeMarkdown: string }) => void,
+): Promise<TailorResult> {
+  const result = buildDemoTailor(job, resume);
+  const md = result.resumeMarkdown;
+  await pulseProgress(
+    onProgress ? (pct) => onProgress({ pct, resumeMarkdown: md.slice(0, Math.ceil((md.length * pct) / 100)) }) : undefined,
+    1400,
+  );
+  return result;
+}
+
+export async function demoQuestions(jobTitle: string, onPct?: (pct: number) => void): Promise<Question[]> {
+  await pulseProgress(onPct, 1000);
   const role = jobTitle || "this role";
   const base: Omit<Question, "id">[] = [
     {
@@ -158,8 +176,12 @@ export async function demoQuestions(jobTitle: string): Promise<Question[]> {
   return base.map((q, id) => ({ ...q, id }));
 }
 
-export async function demoAnalysis(durationSec: number, index: number): Promise<AnswerAnalysis> {
-  await sleep(900 + Math.random() * 900);
+export async function demoAnalysis(
+  durationSec: number,
+  index: number,
+  onPct?: (pct: number) => void,
+): Promise<AnswerAnalysis> {
+  await pulseProgress(onPct, 900 + Math.random() * 900);
   const seed = Math.round(durationSec) + index * 7;
   const wobble = (n: number, spread: number) => Math.max(35, Math.min(96, n + ((seed * (n + 3)) % (spread * 2)) - spread));
   const content = wobble(72, 9);

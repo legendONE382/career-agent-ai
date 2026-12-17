@@ -7,7 +7,7 @@ import { resumeName } from "../lib/markdown";
 import { copyText, downloadBlob, downloadText, formatDate, slugify } from "../lib/utils";
 import { cn } from "../utils/cn";
 import { AnswerCard } from "./AnswerCard";
-import { Button, Chip, Eyebrow, Icon, MeterBar, ScoreRing } from "./ui";
+import { Button, Chip, Eyebrow, Icon, MeterBar, ScoreRing, Spinner } from "./ui";
 
 interface Props {
   record: SessionRecord;
@@ -15,9 +15,12 @@ interface Props {
   canRetake: boolean;
   onRetake: () => void;
   onNew: () => void;
+  /** The AI headline feedback is still being polished in the background. */
+  summaryPending: boolean;
+  summaryPct: number;
 }
 
-export function ResultsView({ record, videos, canRetake, onRetake, onNew }: Props) {
+export function ResultsView({ record, videos, canRetake, onRetake, onNew, summaryPending, summaryPct }: Props) {
   const [copied, setCopied] = useState(false);
   const [rendering, setRendering] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -118,6 +121,12 @@ export function ResultsView({ record, videos, canRetake, onRetake, onNew }: Prop
               Interview scorecard · {formatDate(record.createdAt)}
               {record.demo ? " · sample" : ""}
             </p>
+            {summaryPending && (
+              <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs text-paper/70">
+                <Spinner className="size-3" /> Personalised feedback is being polished…
+                {summaryPct > 0 && <span className="font-mono tabular-nums text-lime">{Math.round(summaryPct)}%</span>}
+              </p>
+            )}
             <h1 className="mt-2 font-display text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
               {tier.emoji} {tier.label}
             </h1>

@@ -1,7 +1,7 @@
 import type { AnswerRecord, Question } from "../types";
 import { scoreColor } from "../lib/scoring";
 import { cn } from "../utils/cn";
-import { Button, Eyebrow, Icon, MeterBar, Spinner } from "./ui";
+import { Button, Eyebrow, Icon, ProgressNumber, Spinner, StreamBar } from "./ui";
 
 interface Props {
   questions: Question[];
@@ -12,12 +12,21 @@ interface Props {
   onStartOver: () => void;
 }
 
+function answerProgress(a: AnswerRecord | undefined): number {
+  if (!a) return 0;
+  if (a.status === "done") return 100;
+  if (a.status === "analyzing") return Math.max(3, a.progress ?? 3);
+  return 0;
+}
+
 export function AnalyzingView({ questions, answers, finalizing, onRetry, onContinue, onStartOver }: Props) {
   const total = questions.length;
   const done = answers.filter((a) => a?.status === "done").length;
   const failed = answers.filter((a) => a?.status === "error").length;
   const working = answers.filter((a) => a?.status === "analyzing").length;
-  const pct = total ? Math.round((done / total) * 100) : 0;
+  const overall = total
+    ? Math.round(questions.reduce((sum, _, i) => sum + answerProgress(answers[i]), 0) / total)
+    : 0;
 
   return (
     <div className="mx-auto max-w-3xl animate-fade-in px-4 py-12 sm:px-6">
@@ -32,18 +41,23 @@ export function AnalyzingView({ questions, answers, finalizing, onRetry, onConti
       </div>
 
       <div className="mt-8 rounded-3xl bg-ink p-6 text-paper">
-        <div className="mb-3 flex items-center justify-between font-mono text-xs uppercase tracking-widest text-paper/60">
-          <span>Progress</span>
-          <span>
-            {done}/{total} analysed
-          </span>
+        <div className="mb-4 flex items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-widest text-paper/60">Overall progress</p>
+            <p className="mt-1 text-sm text-paper/70">
+              {done}/{total} analysed{failed > 0 ? ` · ${failed} needs retry` : ""}
+              {working > 0 ? ` · ${working} in progress` : ""}
+            </p>
+          </div>
+          <ProgressNumber value={overall} dark />
         </div>
-        <MeterBar value={pct} dark height={10} />
+        <StreamBar value={overall} dark height={10} />
       </div>
 
       <ul className="mt-5 space-y-3">
         {questions.map((q, i) => {
           const a = answers[i];
+          const pct = answerProgress(a);
           return (
             <li key={q.id} className="rounded-3xl border border-ink/10 bg-white/70 p-5">
               <div className="flex items-start gap-4">
@@ -63,7 +77,25 @@ export function AnalyzingView({ questions, answers, finalizing, onRetry, onConti
                     Q{i + 1} · {q.category}
                   </p>
                   <p className="mt-0.5 line-clamp-2 text-[15px] font-medium leading-snug">{q.question}</p>
-                  {a?.status === "analyzing" && <p className="mt-1 text-sm text-ink/55">Analysing video &amp; audio…</p>}
+
+                  {a?.status === "analyzing" && (
+                    <div className="mt-2.5">
+                      <div className="flex items-center justify-between text-xs text-ink/55">
+                        <span>Analysing video &amp; audio…</span>
+                        <span className="font-mono tabular-nums">{pct}%</span>
+                      </div>
+                      <div className="mt-1.5">
+                        <StreamBar value={pct} height={5} />
+                      </div>
+                      {a.liveTranscript && (
+                        <p className="mt-2 line-clamp-2 text-[13px] italic leading-relaxed text-ink/50">
+                          “{a.liveTranscript}
+                          <span className="ml-0.5 inline-block h-3 w-1 animate-pulse bg-ink/40 align-middle" />
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {a?.status === "error" && (
                     <div className="mt-2 flex flex-wrap items-center gap-3">
                       <p className="text-sm text-[#8f2a14]">{a.error || "Analysis failed."}</p>
@@ -87,7 +119,7 @@ export function AnalyzingView({ questions, answers, finalizing, onRetry, onConti
 
       {finalizing && (
         <p className="mt-8 flex items-center justify-center gap-3 text-sm text-ink/60">
-          <Spinner /> Writing your personalised feedback…
+          <Spinner /> Building your scorecard…
         </p>
       )}
 
