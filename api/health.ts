@@ -15,7 +15,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { send, fetchWithTimeout, type HealthStatus } from "./core.js";
 
-const MODEL_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models";
+const MODEL_LIST_URL = (
+  process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com/v1beta/models"
+).replace(/\/$/, "");
 const DEFAULT_MODEL = "gemini-flash-latest";
 const HEALTH_TIMEOUT_MS = 20_000;
 
