@@ -143,14 +143,14 @@ describe("/api/gemini", () => {
         return jsonResponse({
           models: [
             { name: "models/gemini-flash-latest", supportedGenerationMethods: ["generateContent"] },
-            { name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-2.5-flash-lite", supportedGenerationMethods: ["generateContent"] },
           ],
         });
       }
       if (u.includes("gemini-flash-latest:generateContent")) {
         return jsonResponse({ error: { message: "quota" } }, 429);
       }
-      if (u.includes("gemini-3.5-flash-lite:generateContent")) {
+      if (u.includes("gemini-2.5-flash-lite:generateContent")) {
         return jsonResponse({ candidates: [{ content: { parts: [{ text: "fallback ok" }] } }] });
       }
       return jsonResponse({}, 500);
@@ -165,7 +165,7 @@ describe("/api/gemini", () => {
     expect(JSON.parse(String(res.body)).text).toBe("fallback ok");
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls.some((u) => u.includes("gemini-flash-latest:generateContent"))).toBe(true);
-    expect(urls.some((u) => u.includes("gemini-3.5-flash-lite:generateContent"))).toBe(true);
+    expect(urls.some((u) => u.includes("gemini-2.5-flash-lite:generateContent"))).toBe(true);
   });
 
   it("reports a transient 503 instead of a retired-model 404", async () => {
@@ -173,8 +173,8 @@ describe("/api/gemini", () => {
       const u = String(url);
       if (u.includes("pageSize=1000")) return jsonResponse({ models: [] });
       if (u.includes("gemini-flash-latest:generateContent")) return jsonResponse({ error: { message: "high demand" } }, 503);
-      if (u.includes("gemini-3.5-flash-lite:generateContent")) return jsonResponse({ error: { message: "high demand" } }, 503);
-      if (u.includes("gemini-3.5-flash:generateContent")) return jsonResponse({ error: { message: "high demand" } }, 503);
+      if (u.includes("gemini-2.5-flash-lite:generateContent")) return jsonResponse({ error: { message: "high demand" } }, 503);
+      if (u.includes("gemini-2.5-flash:generateContent")) return jsonResponse({ error: { message: "high demand" } }, 503);
       if (u.includes("gemini-flash-lite-latest:generateContent")) return jsonResponse({ error: { message: "retired" } }, 404);
       return jsonResponse({}, 500);
     });
@@ -207,7 +207,7 @@ describe("/api/gemini", () => {
     expect(body.attempts.every((a: { code?: string }) => a.code === "timeout")).toBe(true);
   });
 
-  it("does not fall back when the upstream rejects the payload", async () => {
+  it("does not fall back to other models when the payload is always rejected", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: { message: "bad" } }, 400));
     const res = makeRes();
     const rawReq = makeReq("POST");
@@ -215,7 +215,66 @@ describe("/api/gemini", () => {
     await handler(rawReq, res);
 
     expect(res.statusCode).toBe(400);
+    // Nothing optional to strip and no point trying another model, so it stops.
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls.every((u) => u.includes("gemini-flash-latest:generateContent"))).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops optional generationConfig fields when Gemini rejects the payload", async () => {
+    const payloads: Record<string, any>[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("pageSize=1000")) return jsonResponse({ models: [] });
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      payloads.push(body);
+      // Gemini 400s generically on the schema; it succeeds once it is gone.
+      if (body.generationConfig?.responseSchema) {
+        return jsonResponse({ error: { message: "Request contains an invalid argument.", status: "INVALID_ARGUMENT" } }, 400);
+      }
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: "{\"ok\":true}" }] } }] });
+    });
+
+    const res = makeRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({
+      contents: [{ parts: [{ text: "hi" }] }],
+      generationConfig: { responseMimeType: "application/json", responseSchema: { type: "OBJECT" } },
+    });
+    await handler(rawReq, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(String(res.body)).text).toBe('{"ok":true}');
+    expect(payloads.length).toBe(2);
+    expect(payloads[0].generationConfig.responseSchema).toBeTruthy();
+    expect(payloads[1].generationConfig.responseSchema).toBeUndefined();
+    expect(payloads[1].generationConfig.responseMimeType).toBe("application/json");
+  });
+
+  it("strips a thinkingConfig a client sends before giving up", async () => {
+    const payloads: Record<string, any>[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("pageSize=1000")) return jsonResponse({ models: [] });
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      payloads.push(body);
+      if (body.generationConfig?.thinkingConfig) {
+        return jsonResponse({ error: { message: "Request contains an invalid argument." } }, 400);
+      }
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: "fine" }] } }] });
+    });
+
+    const res = makeRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({
+      contents: [{ parts: [{ text: "hi" }] }],
+      generationConfig: { thinkingConfig: { thinkingBudget: 0 } },
+    });
+    await handler(rawReq, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(payloads[0].generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(payloads[1].generationConfig.thinkingConfig).toBeUndefined();
   });
 
   it("returns invalid_key on 401/403 from upstream", async () => {
@@ -376,6 +435,29 @@ describe("/api/gemini", () => {
     expect(res.writes.join("")).toContain('{"text":"recovered"}');
     const streamCalls = fetchMock.mock.calls.filter((c) => String(c[0]).includes(":streamGenerateContent"));
     expect(streamCalls.length).toBe(2);
+  });
+
+  it("abandons a silent stream and tries the next model", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const target = String(url);
+      if (!target.includes(":streamGenerateContent")) return Promise.resolve(jsonResponse({ models: [] }));
+      // The first model accepts the connection and then says nothing.
+      if (target.includes("gemini-flash-latest")) {
+        return new Promise((_resolve, reject) => {
+          const fail = () => reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+          if (init?.signal?.aborted) return fail();
+          init?.signal?.addEventListener("abort", fail);
+        });
+      }
+      return Promise.resolve(sseResponse([sseChunk({ candidates: [{ content: { parts: [{ text: "second model" }] } }] })]));
+    });
+
+    const res = makeStreamRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({ contents: [{ parts: [{ text: "hi" }] }], stream: true });
+    await handler(rawReq, res);
+
+    expect(res.writes.join("")).toContain('{"text":"second model"}');
   });
 
   it("rejects a non-boolean stream flag", async () => {

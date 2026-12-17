@@ -80,7 +80,11 @@ describe("gemini client", () => {
     const call = fetchMock.mock.calls.find((c) => String(c[0]) === "/api/gemini")!;
     const body = JSON.parse(String((call[1] as RequestInit).body));
     expect(body.stream).toBe(true);
-    expect(body.generationConfig.thinkingConfig).toBeTruthy();
+    // Keep the payload to fields every model accepts: a rejected optional field
+    // is a hard 400, and thinking options differ per model family.
+    expect(body.generationConfig.thinkingConfig).toBeUndefined();
+    expect(body.generationConfig.responseMimeType).toBe("application/json");
+    expect(body.generationConfig.responseSchema).toBeTruthy();
   });
 
   it("accepts a whole JSON body when the runtime cannot stream", async () => {
