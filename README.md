@@ -52,7 +52,7 @@ Most interview prep tools stop at generic questions. CareerAgent.ai starts with 
 | Resume tailoring | Job-specific rewrite from your resume and job description |
 | PDF / text support | Paste text or upload a PDF resume |
 | ATS comparison | Estimated match score before and after tailoring |
-| Resume export | Markdown, HTML, or print to PDF |
+| Resume export | Markdown, HTML, PDF download, or print |
 | Job interview prep | Five questions derived from the tailored resume and role |
 | Voice prompts | Browser-generated speech with `speechSynthesis` |
 | Video answers | Browser recording with `MediaRecorder` |

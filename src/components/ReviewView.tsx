@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import type { TailorResult } from "../types";
 import { markdownToHtml, resumeName, resumeToHtmlDocument } from "../lib/markdown";
-import { copyText, downloadText, slugify } from "../lib/utils";
-import { Button, Chip, ErrorBanner, Eyebrow, Icon, MeterBar } from "./ui";
+import { resumeToPdf } from "../lib/pdf";
+import { copyText, downloadBlob, downloadText, slugify } from "../lib/utils";
+import { Button, Chip, ErrorBanner, Eyebrow, Icon, MeterBar, StreamBar } from "./ui";
 
 interface Props {
   tailor: TailorResult;
@@ -13,9 +14,21 @@ interface Props {
   starting: boolean;
   error: string | null;
   onDismissError: () => void;
+  /** Background question generation for the current resume text. */
+  questionsState: { pct: number; count: number; ready: boolean } | null;
 }
 
-export function ReviewView({ tailor, resumeMd, onResumeChange, onStart, onBack, starting, error, onDismissError }: Props) {
+export function ReviewView({
+  tailor,
+  resumeMd,
+  onResumeChange,
+  onStart,
+  onBack,
+  starting,
+  error,
+  onDismissError,
+  questionsState,
+}: Props) {
   const [editing, setEditing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -28,6 +41,15 @@ export function ReviewView({ tailor, resumeMd, onResumeChange, onStart, onBack, 
     setCopied(ok);
     setNotice(ok ? null : "Couldn't access the clipboard — select the text in edit mode and copy it manually.");
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  function handlePdf() {
+    try {
+      downloadBlob(resumeToPdf(resumeMd, `${resumeName(resumeMd)} — Resume`), `${base}.pdf`);
+      setNotice(null);
+    } catch {
+      setNotice("Couldn't build the PDF here. Try the Print option and save as PDF instead.");
+    }
   }
 
   function handlePrint() {
@@ -154,8 +176,11 @@ export function ReviewView({ tailor, resumeMd, onResumeChange, onStart, onBack, 
               <Button variant="secondary" size="sm" onClick={() => downloadText(resumeToHtmlDocument(resumeMd, `${resumeName(resumeMd)} — Resume`), `${base}.html`, "text/html")}>
                 <Icon name="download" /> .html
               </Button>
+              <Button variant="secondary" size="sm" onClick={handlePdf}>
+                <Icon name="download" /> PDF
+              </Button>
               <Button variant="secondary" size="sm" onClick={handlePrint}>
-                <Icon name="file" /> Print / PDF
+                <Icon name="file" /> Print
               </Button>
             </div>
           </div>
@@ -185,12 +210,28 @@ export function ReviewView({ tailor, resumeMd, onResumeChange, onStart, onBack, 
       <div className="mt-10 space-y-4">
         {error && <ErrorBanner message={error} onDismiss={onDismissError} onRetry={onStart} />}
         <div className="flex flex-col items-stretch justify-between gap-4 rounded-3xl bg-ink p-6 text-paper sm:flex-row sm:items-center">
-          <div>
+          <div className="min-w-0">
             <p className="font-display text-2xl font-bold">Ready to be grilled?</p>
             <p className="mt-1 text-sm text-paper/60">5 questions written from this resume and the job. Camera + mic required. About 10 minutes.</p>
+            {questionsState?.ready && (
+              <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-lime">
+                <Icon name="check" className="size-3.5" /> Your questions are ready — the interview starts instantly.
+              </p>
+            )}
+            {questionsState && !questionsState.ready && (
+              <div className="mt-3 max-w-xs">
+                <div className="flex items-center justify-between text-xs text-paper/60">
+                  <span>Writing question {Math.max(1, questionsState.count + 1)} of 5…</span>
+                  <span className="font-mono tabular-nums text-lime">{Math.round(questionsState.pct)}%</span>
+                </div>
+                <div className="mt-1.5">
+                  <StreamBar value={questionsState.pct} dark height={5} />
+                </div>
+              </div>
+            )}
           </div>
           <Button variant="lime" size="lg" onClick={onStart} loading={starting} className="shrink-0">
-            {starting ? "Writing your questions…" : "Start mock interview"}
+            {starting ? `${Math.round(questionsState?.pct ?? 0)}% · Writing questions…` : "Start mock interview"}
             {!starting && <Icon name="arrowRight" />}
           </Button>
         </div>

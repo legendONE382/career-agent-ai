@@ -41,6 +41,8 @@ SCORING
 - "atsAfter": honest 0-100 match of YOUR rewritten resume (never above 97).`;
 
 export const TAILOR_SCHEMA = obj({
+  // First in the schema so the resume streams to the UI before the scores do.
+  resumeMarkdown: str("The full rewritten resume in Markdown"),
   jobTitle: str("The target job title from the posting"),
   company: str("Company name, or empty string if unknown"),
   atsBefore: int("0-100"),
@@ -49,7 +51,6 @@ export const TAILOR_SCHEMA = obj({
   addedKeywords: arr(str(), "Job keywords now surfaced in the rewritten resume that were weak/absent before (max 12)"),
   missingSkills: arr(str(), "Required skills the candidate genuinely lacks (max 6)"),
   changes: arr(str(), "3-6 short sentences describing the most important changes you made"),
-  resumeMarkdown: str("The full rewritten resume in Markdown"),
 });
 
 export function tailorPrompt(job: string, resume: string) {

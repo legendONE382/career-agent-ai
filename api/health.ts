@@ -19,9 +19,20 @@ const MODEL_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 const DEFAULT_MODEL = "gemini-flash-latest";
 const HEALTH_TIMEOUT_MS = 20_000;
 
-export default async function handler(_req: IncomingMessage, res: ServerResponse) {
+/**
+ * `?quick=1` answers from environment config alone (no Google round-trip) so the
+ * app can start its first AI call immediately. The full check stays available
+ * for explicit rechecks.
+ */
+function isQuick(req: IncomingMessage): boolean {
+  const url = req.url || "";
+  const query = url.includes("?") ? url.slice(url.indexOf("?") + 1) : "";
+  return /(?:^|&)quick=1(?:&|$)/.test(query);
+}
+
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
   try {
-    await checkHealth(res);
+    await checkHealth(req, res);
   } catch (err) {
     // Never crash with an unhandled exception — Vercel would return a bare 500.
     console.error("[health] unexpected error:", err);
@@ -35,7 +46,7 @@ export default async function handler(_req: IncomingMessage, res: ServerResponse
   }
 }
 
-async function checkHealth(res: ServerResponse) {
+async function checkHealth(req: IncomingMessage, res: ServerResponse) {
   const key = (process.env.GEMINI_API_KEY || "").trim();
   const model = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
 
@@ -46,6 +57,17 @@ async function checkHealth(res: ServerResponse) {
       model,
       status: "not_configured" as HealthStatus,
       message: "GEMINI_API_KEY is not set on the server.",
+    });
+  }
+
+  if (isQuick(req)) {
+    return send(res, 200, {
+      ok: true,
+      configured: true,
+      model,
+      status: "operational" as HealthStatus,
+      quick: true,
+      message: "Configuration present (unverified).",
     });
   }
 

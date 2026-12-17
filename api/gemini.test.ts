@@ -283,4 +283,106 @@ describe("/api/gemini", () => {
     const body = JSON.parse(String(res.body));
     expect(body.code).toBe("bad_response");
   });
+
+  /* ───────────────────────── streaming ───────────────────────── */
+
+  function makeStreamRes() {
+    const headers: Record<string, string> = {};
+    let status = 200;
+    const writes: string[] = [];
+    let ended = false;
+    const res = {
+      headers,
+      writes,
+      setHeader: (k: string, v: string) => {
+        headers[k.toLowerCase()] = String(v);
+      },
+      get statusCode() {
+        return status;
+      },
+      set statusCode(v: number) {
+        status = v;
+      },
+      flushHeaders: () => {},
+      write: (chunk: string) => {
+        writes.push(chunk);
+        return true;
+      },
+      end: (chunk?: string) => {
+        if (chunk) writes.push(chunk);
+        ended = true;
+      },
+      get ended() {
+        return ended;
+      },
+    };
+    return res;
+  }
+
+  function sseResponse(blocks: string[]) {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const block of blocks) controller.enqueue(encoder.encode(block));
+        controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+  }
+
+  function sseChunk(payload: unknown) {
+    return `data: ${JSON.stringify(payload)}\n\n`;
+  }
+
+  it("streams text deltas and drops thinking parts", async () => {
+    fetchMock.mockResolvedValue(
+      sseResponse([
+        sseChunk({ candidates: [{ content: { parts: [{ text: "Hello" }] } }] }),
+        sseChunk({ candidates: [{ content: { parts: [{ text: " world" }, { text: "secret thought", thought: true }] } }] }),
+      ]),
+    );
+    const res = makeStreamRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({ contents: [{ parts: [{ text: "hi" }] }], stream: true });
+    await handler(rawReq, res);
+
+    expect(res.headers["content-type"]).toContain("text/event-stream");
+    const out = res.writes.join("");
+    expect(out).toContain('{"text":"Hello"}');
+    expect(out).toContain('{"text":" world"}');
+    expect(out).not.toContain("secret thought");
+    expect(out).toContain('{"done":true}');
+    expect(res.ended).toBe(true);
+    // Streaming must hit the SSE endpoint, not generateContent.
+    expect(String(fetchMock.mock.calls[0][0])).toContain("streamGenerateContent");
+  });
+
+  it("falls back to the next model when a stream cannot start", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      const target = String(url);
+      if (target.includes(":streamGenerateContent")) {
+        return target.includes("gemini-flash-latest")
+          ? Promise.resolve(jsonResponse({ error: { message: "busy" } }, 503))
+          : Promise.resolve(sseResponse([sseChunk({ candidates: [{ content: { parts: [{ text: "recovered" }] } }] })]));
+      }
+      return Promise.resolve(jsonResponse({ models: [] }));
+    });
+
+    const res = makeStreamRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({ contents: [{ parts: [{ text: "hi" }] }], stream: true });
+    await handler(rawReq, res);
+
+    expect(res.writes.join("")).toContain('{"text":"recovered"}');
+    const streamCalls = fetchMock.mock.calls.filter((c) => String(c[0]).includes(":streamGenerateContent"));
+    expect(streamCalls.length).toBe(2);
+  });
+
+  it("rejects a non-boolean stream flag", async () => {
+    const res = makeRes();
+    const rawReq = makeReq("POST");
+    rawReq.body = JSON.stringify({ contents: [{ parts: [{ text: "hi" }] }], stream: "yes" });
+    await handler(rawReq, res);
+    expect(res.statusCode).toBe(400);
+  });
 });

@@ -11,21 +11,34 @@ import {
   type BackendInfo,
 } from "./lib/gemini";
 import { stopStream } from "./lib/media";
-import { aggregate } from "./lib/scoring";
+import { aggregate, buildLocalSummary } from "./lib/scoring";
 import { speechSupported, stopSpeaking, warmUpVoices } from "./lib/speech";
 import { clearSessions, deleteSession, loadDraft, loadSessions, saveDraft, saveSession } from "./lib/storage";
 import { uid } from "./lib/utils";
 import { useInstall } from "./lib/useInstall";
+import { ActivityToast, type Activity } from "./components/ActivityToast";
 import { InstallBanner } from "./components/InstallBanner";
 import { PrivacyDialog } from "./components/PrivacyDialog";
 import { Header } from "./components/Header";
 import { SetupView } from "./components/SetupView";
 import { ReviewView } from "./components/ReviewView";
+import { TailoringOverlay } from "./components/TailoringOverlay";
 import { LobbyView } from "./components/LobbyView";
 import { InterviewRoom } from "./components/InterviewRoom";
 import { AnalyzingView } from "./components/AnalyzingView";
 import { ResultsView } from "./components/ResultsView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+
+const MAX_CACHED_QUESTIONS = 6;
+const questionKey = (jobText: string, resumeText: string) => `${jobText}||${resumeText}`;
+
+/** Human-readable stage for the tailoring overlay, derived from what has streamed in. */
+function tailorPhase(p: { pct: number; resumeMarkdown: string }): string {
+  if (p.resumeMarkdown.length > 400) return p.pct > 88 ? "Scoring the ATS match…" : "Rewriting your experience…";
+  if (p.pct < 12) return "Reading the job description…";
+  if (p.pct < 30) return "Matching keywords against your resume…";
+  return "Planning the rewrite…";
+}
 
 export default function App() {
   const [draft] = useState(() => loadDraft());
@@ -45,8 +58,14 @@ export default function App() {
   const [record, setRecord] = useState<SessionRecord | null>(null);
   const [fresh, setFresh] = useState(false);
   const [tailoring, setTailoring] = useState(false);
+  const [tailorProgress, setTailorProgress] = useState<{ pct: number; phase: string } | null>(null);
+  const [liveResume, setLiveResume] = useState("");
   const [starting, setStarting] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
+  const [summaryPending, setSummaryPending] = useState(false);
+  const [summaryPct, setSummaryPct] = useState(0);
+  const [qState, setQState] = useState<{ key: string; pct: number; count: number; ready: boolean } | null>(null);
+  const [showQToast, setShowQToast] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [privacyOpen, setPrivacyOpen] = useState(false);
@@ -54,13 +73,17 @@ export default function App() {
   const install = useInstall();
 
   const finalizingRef = useRef(false);
-  const questionsKey = useRef("");
   const sessionId = useRef(uid());
   // Bumped whenever a run is discarded, so late-arriving analyses can't leak into a new run.
   const runRef = useRef(0);
   const invalidateRuns = () => {
     runRef.current += 1;
   };
+
+  // Prefetched interview questions, keyed by job + resume so edits invalidate them.
+  const questionCache = useRef(new Map<string, Question[]>());
+  const questionRun = useRef<{ key: string; promise: Promise<Question[]> } | null>(null);
+  const tailorCache = useRef<{ key: string; result: TailorResult } | null>(null);
 
   /* ───────── boot ───────── */
   useEffect(() => {
@@ -161,6 +184,67 @@ export default function App() {
     resetFlow();
   }
 
+  /* ───────── question prefetch ───────── */
+  const ensureQuestions = useCallback((key: string, jobText: string, resumeText: string, title: string) => {
+    const cached = questionCache.current.get(key);
+    if (cached) {
+      setQState({ key, pct: 100, count: cached.length, ready: true });
+      return Promise.resolve(cached);
+    }
+    if (questionRun.current?.key === key) return questionRun.current.promise;
+
+    setQState({ key, pct: 2, count: 0, ready: false });
+    const promise = generateQuestions(jobText, resumeText, title, (p) => {
+      if (questionRun.current?.key !== key) return;
+      setQState({ key, pct: p.pct, count: p.count, ready: false });
+    })
+      .then((qs) => {
+        const cache = questionCache.current;
+        cache.set(key, qs);
+        while (cache.size > MAX_CACHED_QUESTIONS) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) break;
+          cache.delete(oldest);
+        }
+        setQState({ key, pct: 100, count: qs.length, ready: true });
+        return qs;
+      })
+      .finally(() => {
+        if (questionRun.current?.key === key) questionRun.current = null;
+      });
+
+    questionRun.current = { key, promise };
+    return promise;
+  }, []);
+
+  /* Write the questions while the visitor reviews the tailored resume. */
+  useEffect(() => {
+    if (stage !== "review" || !tailor) return;
+    const resumeText = resumeMd.trim();
+    if (resumeText.length < 100) return;
+    const key = questionKey(job.trim(), resumeMd);
+    const cached = questionCache.current.get(key);
+    if (cached) {
+      setQState({ key, pct: 100, count: cached.length, ready: true });
+      return;
+    }
+    if (questionRun.current?.key === key) return;
+    const t = setTimeout(() => {
+      void ensureQuestions(key, job.trim(), resumeMd, tailor.jobTitle).catch(() => setQState(null));
+    }, 600);
+    return () => clearTimeout(t);
+  }, [stage, job, resumeMd, tailor, ensureQuestions]);
+
+  const qActive = stage === "review" && !!qState && !qState.ready;
+  useEffect(() => {
+    if (!qActive) {
+      setShowQToast(false);
+      return;
+    }
+    const t = setTimeout(() => setShowQToast(true), 1200);
+    return () => clearTimeout(t);
+  }, [qActive]);
+
   /* ───────── flow ───────── */
   function resetFlow() {
     stopSpeaking();
@@ -173,42 +257,66 @@ export default function App() {
     setFresh(false);
     setError(null);
     setFinalizing(false);
+    setSummaryPending(false);
+    setSummaryPct(0);
+    setQState(null);
     finalizingRef.current = false;
-    questionsKey.current = "";
     setStage("setup");
   }
 
   async function handleTailor() {
     setError(null);
+    const key = `${job.trim()}||${resume.trim()}`;
+    const cached = tailorCache.current;
+    if (cached && cached.key === key) {
+      setTailor(cached.result);
+      setResumeMd(cached.result.resumeMarkdown);
+      setStage("review");
+      return;
+    }
+
     setTailoring(true);
+    setTailorProgress({ pct: 3, phase: "Reading the job and your resume…" });
+    setLiveResume("");
+    let lastPush = 0;
     try {
-      const result = await tailorResume(job.trim(), resume.trim());
+      const result = await tailorResume(job.trim(), resume.trim(), (p) => {
+        const t = Date.now();
+        if (t - lastPush < 120) return;
+        lastPush = t;
+        setLiveResume(p.resumeMarkdown);
+        setTailorProgress({ pct: p.pct, phase: tailorPhase(p) });
+      });
+      tailorCache.current = { key, result };
       setTailor(result);
       setResumeMd(result.resumeMarkdown);
-      questionsKey.current = "";
       setStage("review");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setTailoring(false);
+      setTailorProgress(null);
+      setLiveResume("");
     }
   }
 
   async function handleStartInterview() {
     if (!tailor) return;
     setError(null);
-    const key = `${job}||${resumeMd}`;
-    if (questions.length && questionsKey.current === key) {
+    const key = questionKey(job.trim(), resumeMd);
+    const cached = questionCache.current.get(key);
+    if (cached) {
+      setQuestions(cached);
       setStage("lobby");
       return;
     }
     setStarting(true);
     try {
-      const qs = await generateQuestions(job.trim(), resumeMd, tailor.jobTitle);
+      const qs = await ensureQuestions(key, job.trim(), resumeMd, tailor.jobTitle);
       setQuestions(qs);
-      questionsKey.current = key;
       setStage("lobby");
     } catch (e) {
+      setQState(null);
       setError(errorMessage(e));
     } finally {
       setStarting(false);
@@ -220,6 +328,8 @@ export default function App() {
     invalidateRuns();
     sessionId.current = uid();
     setAnswers([]);
+    setSummaryPending(false);
+    setSummaryPct(0);
     finalizingRef.current = false;
     setFinalizing(false);
     setStage("interview");
@@ -232,20 +342,29 @@ export default function App() {
         if (run !== runRef.current) return; // run was discarded (quit / retake / new interview)
         setAnswers((prev) => prev.map((a, i) => (i === index && a ? { ...a, ...p } : a)));
       };
+      let lastPush = 0;
       try {
-        const analysis = await analyzeAnswer({
-          question: questions[index],
-          index,
-          job,
-          resume: resumeMd,
-          jobTitle: tailor?.jobTitle ?? "",
-          blob,
-          mime,
-          durationSec,
-        });
-        patch({ status: "done", analysis, error: undefined });
+        const analysis = await analyzeAnswer(
+          {
+            question: questions[index],
+            index,
+            job,
+            resume: resumeMd,
+            jobTitle: tailor?.jobTitle ?? "",
+            blob,
+            mime,
+            durationSec,
+          },
+          (p) => {
+            const t = Date.now();
+            if (t - lastPush < 160) return;
+            lastPush = t;
+            patch({ progress: p.pct, liveTranscript: p.transcript });
+          },
+        );
+        patch({ status: "done", analysis, progress: 100, liveTranscript: undefined, error: undefined });
       } catch (e) {
-        patch({ status: "error", error: errorMessage(e) });
+        patch({ status: "error", error: errorMessage(e), progress: 0, liveTranscript: undefined });
       }
     },
     [questions, job, resumeMd, tailor],
@@ -254,7 +373,7 @@ export default function App() {
   function handleAnswer(index: number, data: { blob: Blob; mime: string; durationSec: number }) {
     setAnswers((prev) => {
       const next = [...prev];
-      next[index] = { questionId: questions[index].id, ...data, status: "analyzing" };
+      next[index] = { questionId: questions[index].id, ...data, status: "analyzing", progress: 2, liveTranscript: "" };
       return next;
     });
     void runAnalysis(index, data.blob, data.mime, data.durationSec);
@@ -263,23 +382,22 @@ export default function App() {
   function retryAnalysis(index: number) {
     const a = answers[index];
     if (!a) return;
-    setAnswers((prev) => prev.map((x, i) => (i === index && x ? { ...x, status: "analyzing", error: undefined } : x)));
+    setAnswers((prev) =>
+      prev.map((x, i) => (i === index && x ? { ...x, status: "analyzing", progress: 2, liveTranscript: "", error: undefined } : x)),
+    );
     void runAnalysis(index, a.blob, a.mime, a.durationSec);
   }
 
-  const finalize = useCallback(async () => {
+  const finalize = useCallback(() => {
     if (finalizingRef.current || !tailor) return;
     finalizingRef.current = true;
     setFinalizing(true);
+
     const items = questions.map((_, i) => {
       const a = answers[i];
       return a && a.status === "done" && a.analysis ? { analysis: a.analysis, durationSec: a.durationSec } : null;
     });
-    const summary = await summarizeSession(
-      tailor.jobTitle,
-      questions,
-      items.map((x) => x?.analysis ?? null),
-    );
+    const analyses = items.map((x) => x?.analysis ?? null);
     const agg = aggregate(items);
     const rec: SessionRecord = {
       id: sessionId.current,
@@ -294,18 +412,40 @@ export default function App() {
       avgWpm: agg.avgWpm,
       atsBefore: tailor.atsBefore,
       atsAfter: tailor.atsAfter,
-      summary,
+      summary: buildLocalSummary(analyses),
       questions,
       answers: items,
       resumeMarkdown: resumeMd,
       demo,
     };
+
+    // Show the scorecard immediately — the AI headline lands a few seconds later.
     setSessions(saveSession(rec));
     setRecord(rec);
     setFresh(true);
     setFinalizing(false);
     finalizingRef.current = false;
     setStage("results");
+
+    if (demo) return;
+
+    const run = runRef.current;
+    setSummaryPending(true);
+    setSummaryPct(0);
+    void summarizeSession(tailor.jobTitle, questions, analyses, (pct) => {
+      if (run === runRef.current) setSummaryPct(pct);
+    })
+      .then((summary) => {
+        if (run !== runRef.current) return;
+        const updated: SessionRecord = { ...rec, summary };
+        setRecord((prev) => (prev && prev.id === rec.id ? updated : prev));
+        setSessions(saveSession(updated));
+      })
+      .finally(() => {
+        if (run !== runRef.current) return;
+        setSummaryPending(false);
+        setSummaryPct(100);
+      });
   }, [tailor, questions, answers, resumeMd, demo]);
 
   // When every answer has been analysed successfully, build the scorecard automatically.
@@ -315,7 +455,7 @@ export default function App() {
       const a = answers[i];
       if (!a || a.status !== "done") return;
     }
-    void finalize();
+    finalize();
   }, [stage, answers, questions, finalize]);
 
   function retake() {
@@ -325,6 +465,8 @@ export default function App() {
     setRecord(null);
     setFresh(false);
     setFinalizing(false);
+    setSummaryPending(false);
+    setSummaryPct(0);
     finalizingRef.current = false;
     setStage("lobby");
   }
@@ -344,13 +486,20 @@ export default function App() {
   function openSession(s: SessionRecord) {
     setRecord(s);
     setFresh(false);
+    setSummaryPending(false);
+    setSummaryPct(0);
     setStage("results");
   }
 
   const videos = record && fresh ? record.questions.map((_, i) => answers[i]?.blob ?? null) : [];
 
   const installVisible =
-    installArmed && !install.installed && !install.dismissed && (install.canInstall || install.isIOS) && ["setup", "review", "results"].includes(stage);
+    installArmed &&
+    !tailoring &&
+    !install.installed &&
+    !install.dismissed &&
+    (install.canInstall || install.isIOS) &&
+    ["setup", "review", "results"].includes(stage);
 
   function handleInstallClick() {
     if (install.canInstall) void install.promptInstall();
@@ -363,6 +512,17 @@ export default function App() {
     setJob("");
     setResume("");
   }
+
+  const currentQKey = questionKey(job.trim(), resumeMd);
+  const qStateForCurrent = qState && qState.key === currentQKey ? qState : null;
+  const activity: Activity | null =
+    showQToast && qState && !qState.ready
+      ? {
+          label: "Writing your interview questions",
+          phase: qState.count > 0 ? `${qState.count} of 5 ready — start whenever you like` : "Reading your resume and the job…",
+          pct: qState.pct,
+        }
+      : null;
 
   return (
     <ErrorBoundary>
@@ -391,6 +551,7 @@ export default function App() {
               onResume={setResume}
               onSubmit={() => void handleTailor()}
               loading={tailoring}
+              progress={tailorProgress}
               error={error}
               onDismissError={() => setError(null)}
               backend={backend}
@@ -423,6 +584,7 @@ export default function App() {
               starting={starting}
               error={error}
               onDismissError={() => setError(null)}
+              questionsState={qStateForCurrent}
             />
           )}
 
@@ -462,15 +624,30 @@ export default function App() {
               answers={answers}
               finalizing={finalizing}
               onRetry={retryAnalysis}
-              onContinue={() => void finalize()}
+              onContinue={finalize}
               onStartOver={retake}
             />
           )}
 
           {stage === "results" && record && (
-            <ResultsView record={record} videos={videos} canRetake={fresh} onRetake={retake} onNew={resetFlow} />
+            <ResultsView
+              record={record}
+              videos={videos}
+              canRetake={fresh}
+              onRetake={retake}
+              onNew={resetFlow}
+              summaryPending={summaryPending}
+              summaryPct={summaryPct}
+            />
           )}
         </main>
+        <ActivityToast activity={activity} />
+        <TailoringOverlay
+          open={tailoring}
+          pct={tailorProgress?.pct ?? 0}
+          phase={tailorProgress?.phase ?? "Reading the job and your resume…"}
+          markdown={liveResume}
+        />
         <InstallBanner install={install} visible={installVisible} />
         <PrivacyDialog open={privacyOpen} onClose={() => setPrivacyOpen(false)} onClearData={clearAllLocalData} />
       </div>

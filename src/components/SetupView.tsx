@@ -1,13 +1,12 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { SessionRecord } from "../types";
 import type { BackendInfo } from "../lib/gemini";
-import { errorMessage, extractResumeFromPdf, importJob } from "../lib/gemini";
-import mammoth from "mammoth";
+import { errorMessage, extractResumeFromDocx, extractResumeFromPdf, importJob } from "../lib/gemini";
 import { SAMPLE_JOB, SAMPLE_RESUME } from "../lib/demo";
 import { tierFor, scoreColor } from "../lib/scoring";
 import { formatDate } from "../lib/utils";
 import { cn } from "../utils/cn";
-import { Button, Chip, ErrorBanner, Eyebrow, Icon, MeterBar, Spinner } from "./ui";
+import { Button, Chip, ErrorBanner, Eyebrow, Icon, MeterBar, Spinner, StreamBar } from "./ui";
 
 interface Props {
   job: string;
@@ -16,6 +15,8 @@ interface Props {
   onResume: (v: string) => void;
   onSubmit: () => void;
   loading: boolean;
+  /** Live progress while the resume is being tailored. */
+  progress: { pct: number; phase: string } | null;
   error: string | null;
   onDismissError: () => void;
   backend: BackendInfo | null;
@@ -44,7 +45,7 @@ function fileExt(name: string): string {
   return i < 0 ? "" : name.slice(i).toLowerCase();
 }
 
-async function extractTextFromFile(file: File): Promise<string> {
+async function extractTextFromFile(file: File, onProgress?: (pct: number) => void): Promise<string> {
   const ext = fileExt(file.name);
 
   // MIME sanity check: never treat an image/video/audio as a document.
@@ -55,17 +56,12 @@ async function extractTextFromFile(file: File): Promise<string> {
 
   if (ext === ".pdf") {
     if (file.size > MAX_PDF_BYTES) throw new Error("That PDF is over 2.5 MB. Try a smaller file or paste the text.");
-    return extractResumeFromPdf(file);
+    return extractResumeFromPdf(file, onProgress);
   }
 
   if (ext === ".docx") {
     if (file.size > MAX_DOCX_BYTES) throw new Error("That Word document is over 8 MB. Try a smaller file or paste the text.");
-    const buf = await file.arrayBuffer();
-    const result = await mammoth.extractRawText({ arrayBuffer: buf });
-    if (result.messages && result.messages.length) {
-      // Non-fatal conversion warnings (unknown styles, etc.) — text is still usable.
-    }
-    return result.value || "";
+    return extractResumeFromDocx(file);
   }
 
   if (/\.(txt|md|markdown|text)$/.test(ext)) {
@@ -81,6 +77,7 @@ export function SetupView(p: Props) {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  const [readPct, setReadPct] = useState(0);
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -108,12 +105,13 @@ export function SetupView(p: Props) {
     if (!file) return;
     setFileError(null);
     setReading(true);
+    setReadPct(1);
     try {
       const ext = fileExt(file.name);
       if (!/^\.(pdf|docx|txt|md|markdown|text)$/.test(ext)) {
         throw new Error("Unsupported file type. Upload a PDF, .docx (Word) or .txt/.md file, or paste your resume below.");
       }
-      const text = await extractTextFromFile(file);
+      const text = await extractTextFromFile(file, (pct) => setReadPct(Math.max(1, pct)));
       if (text.trim().length < 30) throw new Error("Couldn't find readable text in that file. Paste your resume text instead.");
       p.onResume(text.trim());
       setFileName(file.name);
@@ -121,6 +119,7 @@ export function SetupView(p: Props) {
       setFileError(errorMessage(e));
     } finally {
       setReading(false);
+      setReadPct(0);
       if (fileRef.current) fileRef.current.value = "";
     }
   }
@@ -350,8 +349,15 @@ export function SetupView(p: Props) {
             >
               <span className="grid size-10 place-items-center rounded-xl bg-ink/5">{reading ? <Spinner /> : <Icon name="upload" className="size-5" />}</span>
               <div className="min-w-0 flex-1 text-sm">
-                <p className="truncate font-semibold">{reading ? "Reading your file…" : fileName ? fileName : "Drop a PDF, .txt or .md file"}</p>
+                <p className="truncate font-semibold">
+                  {reading ? `Reading your file… ${Math.round(readPct)}%` : fileName ? fileName : "Drop a PDF, .txt or .md file"}
+                </p>
                 <p className="text-xs text-ink/50">PDFs and Word docs are read by AI · text files are read directly · max 2.5 MB PDF / 8 MB Word</p>
+                {reading && (
+                  <div className="mt-2 max-w-56">
+                    <StreamBar value={readPct} height={4} />
+                  </div>
+                )}
               </div>
               <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()} disabled={reading}>
                 Browse
@@ -391,12 +397,24 @@ export function SetupView(p: Props) {
         <div className="mt-6 flex flex-col items-stretch justify-between gap-4 rounded-3xl bg-ink p-5 text-paper sm:flex-row sm:items-center sm:p-6">
           <div className="flex items-start gap-3 text-sm text-paper/70">
             <Icon name="shield" className="mt-0.5 size-5 text-lime" />
-            <p className="max-w-lg leading-relaxed">
-              Your data stays in this browser. Text and video are sent to Google Gemini only to be analysed — never stored on our side.
-            </p>
+            {p.loading ? (
+              <div className="w-full max-w-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="font-semibold text-paper">{p.progress?.phase ?? "Tailoring your resume…"}</p>
+                  <span className="font-mono text-sm tabular-nums text-lime">{Math.round(p.progress?.pct ?? 0)}%</span>
+                </div>
+                <div className="mt-2">
+                  <StreamBar value={p.progress?.pct ?? 0} dark height={6} />
+                </div>
+              </div>
+            ) : (
+              <p className="max-w-lg leading-relaxed">
+                Your data stays in this browser. Text and video are sent to Google Gemini only to be analysed — never stored on our side.
+              </p>
+            )}
           </div>
           <Button variant="lime" size="lg" onClick={p.onSubmit} disabled={!canSubmit} loading={p.loading} className="shrink-0">
-            {p.loading ? "Tailoring your resume…" : "Tailor my resume"}
+            {p.loading ? `${Math.round(p.progress?.pct ?? 0)}% · Tailoring…` : "Tailor my resume"}
             {!p.loading && <Icon name="sparkles" />}
           </Button>
         </div>

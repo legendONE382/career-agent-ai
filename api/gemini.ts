@@ -36,6 +36,8 @@ const FIRST_TIMEOUT_MS = 45_000;
 const FALLBACK_TIMEOUT_MS = 12_000;
 const MODEL_LIST_TIMEOUT_MS = 6_000;
 const REQUEST_BUDGET_MS = 55_000;
+// Streaming: abort only when the upstream goes quiet, so long answers can finish.
+const STREAM_IDLE_MS = 20_000;
 const DEFAULT_FALLBACK_MODELS = [
   "gemini-3.8-flash-lite",
   "gemini-3.8-flash",
@@ -57,6 +59,7 @@ interface GenRequestBody {
   contents?: unknown;
   systemInstruction?: unknown;
   generationConfig?: unknown;
+  stream?: unknown;
 }
 
 interface GeminiCandidate {
@@ -71,6 +74,7 @@ interface GeminiResponse {
 
 /** Validate the incoming generateContent payload shape. */
 function validatePayload(body: GenRequestBody): string | null {
+  if (body.stream !== undefined && typeof body.stream !== "boolean") return "Invalid request.";
   const { contents } = body;
   if (!Array.isArray(contents) || contents.length === 0 || contents.length > 4) return "Invalid request.";
   for (const item of contents) {
@@ -159,6 +163,8 @@ interface ModelAttempt {
   code?: GeminiErrorCode;
   message?: string;
   detail?: string;
+  /** Streaming response headers were already sent, so no other model can be tried. */
+  started?: boolean;
 }
 
 function uniqueModels(models: string[]): string[] {
@@ -311,6 +317,165 @@ async function callModel(
   }
 }
 
+/* ───────────────────────── streaming (SSE) ───────────────────────── */
+
+function sseEvent(res: ServerResponse, payload: unknown) {
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+function openSse(res: ServerResponse) {
+  res.statusCode = 200;
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  (res as ServerResponse & { flushHeaders?: () => void }).flushHeaders?.();
+}
+
+/** Pull the visible text out of one SSE block, ignoring thinking parts. */
+function textFromSseBlock(block: string): string {
+  let out = "";
+  for (const line of block.split("\n")) {
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    let json: unknown;
+    try {
+      json = JSON.parse(payload);
+    } catch {
+      continue;
+    }
+    const d = json as GeminiResponse;
+    if (d.promptFeedback?.blockReason) {
+      throw makeGeminiError("blocked", "Gemini's safety filter blocked this request. Try rephrasing.");
+    }
+    const cand = d.candidates?.[0];
+    for (const part of cand?.content?.parts ?? []) {
+      if (typeof part.text === "string" && !part.thought) out += part.text;
+    }
+  }
+  return out;
+}
+
+/**
+ * Streams a model's output to the client as it arrives. Once the first byte is
+ * relayed the response is committed, so failures end the stream with an error
+ * event instead of falling back to another model.
+ */
+async function streamModel(
+  key: string,
+  model: string,
+  payload: Record<string, unknown>,
+  res: ServerResponse,
+  timeoutMs: number,
+): Promise<ModelAttempt> {
+  const ctrl = new AbortController();
+  let idle = setTimeout(() => ctrl.abort(), STREAM_IDLE_MS);
+  const total = setTimeout(() => ctrl.abort(), timeoutMs);
+  const resetIdle = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => ctrl.abort(), STREAM_IDLE_MS);
+  };
+  let started = false;
+
+  // Stop paying for tokens as soon as the browser goes away.
+  const onClose = () => {
+    if (!res.writableEnded) ctrl.abort();
+  };
+  if (typeof res.on === "function") res.on("close", onClose);
+
+  try {
+    const upstream = await fetch(`${GEMINI_BASE}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+
+    if (!upstream.ok) {
+      const raw = await upstream.text();
+      const mapped = mapGeminiHttpError(upstream.status, null, raw);
+      return {
+        ok: false,
+        status: upstream.status,
+        code: mapped.code,
+        message: mapped.message,
+        detail: raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300),
+      };
+    }
+    if (!upstream.body) {
+      return { ok: false, status: 502, code: "bad_response", message: "The AI returned an empty response. Please try again." };
+    }
+
+    openSse(res);
+    started = true;
+
+    const reader = upstream.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let full = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      resetIdle();
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let cut: number;
+      while ((cut = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        const text = textFromSseBlock(block);
+        if (text) {
+          full += text;
+          sseEvent(res, { text });
+        }
+      }
+    }
+    if (buffer.trim()) {
+      const text = textFromSseBlock(buffer);
+      if (text) {
+        full += text;
+        sseEvent(res, { text });
+      }
+    }
+
+    if (!full.trim()) {
+      sseEvent(res, { error: "The AI returned an empty response. Please try again.", code: "bad_response" });
+      res.end();
+      return { ok: false, started: true, status: 502, code: "bad_response", message: "Empty response." };
+    }
+
+    sseEvent(res, { done: true });
+    res.end();
+    return { ok: true, text: full, started: true };
+  } catch (err) {
+    const errName =
+      typeof err === "object" && err !== null && "name" in err ? String((err as { name: unknown }).name) : "";
+    const errMessage = err instanceof Error ? err.message : String(err);
+    const timedOut = errName === "TimeoutError" || errName === "AbortError" || /timed? ?out|aborted/i.test(errMessage);
+    const failure: ModelAttempt = {
+      ok: false,
+      status: timedOut ? 504 : 502,
+      code: timedOut ? "timeout" : "upstream_failure",
+      message: timedOut ? "The AI took too long to respond." : "We couldn't reach our AI service. Please try again.",
+      detail: errMessage,
+      started,
+    };
+    if (started) {
+      try {
+        sseEvent(res, { error: failure.message, code: failure.code });
+        res.end();
+      } catch {
+        /* client already gone */
+      }
+    }
+    return failure;
+  } finally {
+    clearTimeout(idle);
+    clearTimeout(total);
+    if (typeof res.off === "function") res.off("close", onClose);
+  }
+}
+
 export default async function handler(req: Req, res: ServerResponse) {
   try {
     if (req.method !== "POST") {
@@ -341,11 +506,13 @@ export default async function handler(req: Req, res: ServerResponse) {
     if (invalid) return send(res, 400, { error: invalid, code: "bad_request" });
 
     const configured = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
+    const wantsStream = (body as GenRequestBody).stream === true;
     const payload = buildPayload(body as GenRequestBody);
     const deadline = Date.now() + REQUEST_BUDGET_MS;
 
     let candidates = uniqueModels([configured, ...DEFAULT_FALLBACK_MODELS]);
-    let discovered = false;
+    let discovery: Promise<string[]> | null = null;
+    const discover = () => (discovery ??= listFallbackModels(key));
     let last: ModelAttempt | null = null;
     let best: ModelAttempt | null = null;
     const rank = (s?: number) => (s === 429 ? 4 : s === 503 ? 3 : s === 504 ? 2 : s === 502 ? 1 : 0);
@@ -356,10 +523,10 @@ export default async function handler(req: Req, res: ServerResponse) {
       if (remaining < 3_000) break;
 
       if (attempt >= candidates.length) {
-        if (discovered || deadline - Date.now() < MODEL_LIST_TIMEOUT_MS + 3_000) break;
-        const available = await listFallbackModels(key);
+        if (!discovery) break;
+        const available = await discovery;
+        discovery = null;
         candidates = uniqueModels([configured, ...DEFAULT_FALLBACK_MODELS, ...available]).slice(0, MAX_ATTEMPTS);
-        discovered = true;
         if (attempt >= candidates.length) break;
       }
 
@@ -367,8 +534,17 @@ export default async function handler(req: Req, res: ServerResponse) {
       const timeoutMs = Math.min(attempt === 0 ? FIRST_TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
       if (timeoutMs < 3_000) break;
 
-      const result = await callModel(key, model, payload, timeoutMs);
-      if (result.ok) return send(res, 200, { text: result.text });
+      const result = wantsStream
+        ? await streamModel(key, model, payload, res, timeoutMs)
+        : await callModel(key, model, payload, timeoutMs);
+
+      if (result.ok) {
+        // Streaming already wrote and closed the response.
+        return wantsStream ? undefined : send(res, 200, { text: result.text });
+      }
+      // Headers are committed once streaming starts; the error was sent inline.
+      if (result.started) return undefined;
+
       last = result;
       if (!best || rank(result.status) > rank(best.status)) best = result;
       attempts.push({ model, status: result.status, code: result.code, detail: result.detail });
@@ -376,11 +552,8 @@ export default async function handler(req: Req, res: ServerResponse) {
       // A bad payload or auth failure won't be fixed by another model.
       if (result.status === 400 || result.status === 401 || result.status === 403) break;
 
-      if (attempt === 0 && !discovered && deadline - Date.now() > MODEL_LIST_TIMEOUT_MS + 3_000) {
-        const available = await listFallbackModels(key);
-        candidates = uniqueModels([configured, ...DEFAULT_FALLBACK_MODELS, ...available]).slice(0, MAX_ATTEMPTS);
-        discovered = true;
-      }
+      // Warm the model list in the background so a later retry never waits on it.
+      if (attempt === 0) void discover();
     }
 
     // Prefer the most actionable failure (503/429 over 404/502). Keep a

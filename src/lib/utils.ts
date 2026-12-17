@@ -2,6 +2,19 @@ export const clamp = (n: number, min: number, max: number) => Math.min(max, Math
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Drives a progress bar smoothly for simulated work (demo mode). */
+export async function pulseProgress(onPct: ((pct: number) => void) | undefined, ms: number) {
+  if (!onPct) {
+    await sleep(ms);
+    return;
+  }
+  const steps = Math.max(6, Math.round(ms / 120));
+  for (let i = 1; i <= steps; i++) {
+    onPct(Math.min(95, Math.round((i / steps) * 95)));
+    await sleep(ms / steps);
+  }
+}
+
 export function uid(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }

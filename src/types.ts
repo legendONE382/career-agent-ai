@@ -85,6 +85,10 @@ export interface AnswerRecord {
   mime: string;
   durationSec: number;
   status: AnswerStatus;
+  /** 0-100 while the analysis streams in. */
+  progress?: number;
+  /** Transcript text received so far, so the user can watch the AI listen. */
+  liveTranscript?: string;
   analysis?: AnswerAnalysis;
   error?: string;
 }
