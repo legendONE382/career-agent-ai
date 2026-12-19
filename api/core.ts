@@ -317,6 +317,16 @@ export function isGeminiError(e: unknown): e is GeminiError {
   return e instanceof Error && e.name === "GeminiError" && typeof (e as GeminiError).code === "string";
 }
 
+/** Gemini's 400 body sometimes names the offending field; surfacing it speeds up fixes. */
+function rejectedField(data: unknown): string | null {
+  const details = (data as { error?: { details?: { fieldViolations?: { field?: string }[] }[] } })?.error?.details;
+  for (const detail of details ?? []) {
+    const field = detail?.fieldViolations?.[0]?.field;
+    if (field) return field;
+  }
+  return null;
+}
+
 export function mapGeminiHttpError(status: number, data: unknown, raw: string): GeminiError {
   let message = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
   if (data && typeof data === "object") {
@@ -325,8 +335,15 @@ export function mapGeminiHttpError(status: number, data: unknown, raw: string): 
   }
 
   switch (status) {
-    case 400:
-      return makeGeminiError("api", `Gemini API rejected the request: ${message}`, 400);
+    case 400: {
+      const field = rejectedField(data);
+      const hint = field ? ` (rejected field: ${field})` : "";
+      return makeGeminiError(
+        "api",
+        `The AI couldn't process that request${hint}. Please try again, or shorten the text you pasted.`,
+        400,
+      );
+    }
     case 401:
     case 403:
       return makeGeminiError("invalid_key", "The Gemini API key is invalid or unauthorized.", status);

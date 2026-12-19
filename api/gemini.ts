@@ -29,25 +29,26 @@ import {
 } from "./core.js";
 
 const DEFAULT_MODEL = "gemini-flash-latest";
-const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+const GEMINI_BASE = (
+  process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com/v1beta/models"
+).replace(/\/$/, "");
 const MAX_BODY_BYTES = 4_400_000; // Vercel's request body limit is 4.5 MB
 const MAX_ATTEMPTS = 8;
 const FIRST_TIMEOUT_MS = 45_000;
 const FALLBACK_TIMEOUT_MS = 12_000;
 const MODEL_LIST_TIMEOUT_MS = 6_000;
 const REQUEST_BUDGET_MS = 55_000;
-// Streaming: abort only when the upstream goes quiet, so long answers can finish.
+// Streaming: give up on a model that hasn't produced a token quickly (a stalled
+// model otherwise costs the user the whole request), but let a model that is
+// actively talking finish.
+const STREAM_FIRST_BYTE_MS = 12_000;
 const STREAM_IDLE_MS = 20_000;
 const DEFAULT_FALLBACK_MODELS = [
-  "gemini-3.8-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-3.5-flash-lite",
-  "gemini-3.5-flash",
-  "gemini-3.5-pro",
-  "gemini-pro-latest",
-  "gemini-2.5-pro",
+  "gemini-flash-latest",
+  "gemini-flash-lite-latest",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
   "gemini-2.0-flash",
-  "gemini-2.0-flash-lite",
 ];
 
 const ALLOWED_MIME =
@@ -104,6 +105,26 @@ function validatePayload(body: GenRequestBody): string | null {
     return "Invalid request.";
   }
   return null;
+}
+
+/**
+ * Optional generationConfig fields, dropped in order when Gemini answers 400.
+ * Gemini never says which field it rejected ("Request contains an invalid
+ * argument."), so stripping them one at a time is the only reliable recovery.
+ */
+const STRIP_ORDER = ["thinkingConfig", "mediaResolution", "responseSchema"] as const;
+
+/** Optional fields actually present in this payload, in strip order. */
+function optionalFieldsIn(payload: Record<string, unknown>): string[] {
+  const gc = isObj(payload.generationConfig) ? payload.generationConfig : {};
+  return STRIP_ORDER.filter((field) => field in gc);
+}
+
+function stripOptionalFields(payload: Record<string, unknown>, fields: string[]): Record<string, unknown> {
+  if (!fields.length || !isObj(payload.generationConfig)) return payload;
+  const generationConfig = { ...payload.generationConfig };
+  for (const field of fields) delete generationConfig[field];
+  return { ...payload, generationConfig };
 }
 
 function buildPayload(body: GenRequestBody): Record<string, unknown> {
@@ -181,28 +202,12 @@ function uniqueModels(models: string[]): string[] {
 }
 
 function scoreModel(name: string): number {
-  // Aliases are the most reliable targets across API-key/project restrictions.
-  if (/3\.8-flash-lite/.test(name)) return 360;
-  if (/3\.8-flash/.test(name)) return 355;
-  if (/3\.8-pro/.test(name)) return 350;
-  if (/3\.5-flash-lite/.test(name)) return 330;
-  if (/3\.5-pro/.test(name)) return 325;
-  if (/3\.5-flash/.test(name)) return 320;
-  if (/2\.5-pro/.test(name)) return 310;
-  if (/2\.0-flash-lite/.test(name)) return 305;
-  if (/2\.0-flash/.test(name)) return 300;
-  if (name === "gemini-flash-lite-latest") return 295;
-  if (name === "gemini-pro-latest") return 290;
-  if (name === "gemini-flash-latest") return 280;
-
   let score = 0;
-  if (/2\.5-flash-lite/.test(name)) score += 105;
-  else if (/2\.5-flash/.test(name)) score += 110;
-  else if (/2\.0-flash/.test(name)) score += 90;
-  else if (/flash-lite/.test(name)) score += 80;
-  else if (/flash/.test(name)) score += 70;
-  if (/-latest$/.test(name)) score += 5;
-  if (/preview|exp|experimental|thinking|image|tts|audio|live/i.test(name)) score -= 60;
+  if (/flash-lite/.test(name)) score += 120;
+  else if (/flash/.test(name)) score += 110;
+  else if (/pro/.test(name)) score += 60;
+  if (/-latest$/.test(name)) score += 10;
+  if (/preview|exp|experimental|thinking|image|tts|audio|live|embedding|veo|imagen/.test(name)) score -= 200;
   return score;
 }
 
@@ -358,9 +363,12 @@ function textFromSseBlock(block: string): string {
 }
 
 /**
- * Streams a model's output to the client as it arrives. Once the first byte is
- * relayed the response is committed, so failures end the stream with an error
- * event instead of falling back to another model.
+ * Streams a model's output to the client as it arrives.
+ *
+ * Nothing is written until the first token lands, so a model that connects and
+ * then stalls can still be abandoned for the next one — committing early would
+ * trade a fast fallback for a long wait. After the first token the response is
+ * committed and failures end the stream with an error event.
  */
 async function streamModel(
   key: string,
@@ -370,13 +378,24 @@ async function streamModel(
   timeoutMs: number,
 ): Promise<ModelAttempt> {
   const ctrl = new AbortController();
-  let idle = setTimeout(() => ctrl.abort(), STREAM_IDLE_MS);
+  let idle = setTimeout(() => ctrl.abort(), STREAM_FIRST_BYTE_MS);
   const total = setTimeout(() => ctrl.abort(), timeoutMs);
-  const resetIdle = () => {
+  let started = false;
+  let full = "";
+
+  // Only real output counts as progress: keepalive comments and thinking parts
+  // must not hold the connection open past the first-byte budget.
+  const emit = (text: string) => {
+    if (!text) return;
+    if (!started) {
+      openSse(res);
+      started = true;
+    }
+    full += text;
+    sseEvent(res, { text });
     clearTimeout(idle);
     idle = setTimeout(() => ctrl.abort(), STREAM_IDLE_MS);
   };
-  let started = false;
 
   // Stop paying for tokens as soon as the browser goes away.
   const onClose = () => {
@@ -407,38 +426,27 @@ async function streamModel(
       return { ok: false, status: 502, code: "bad_response", message: "The AI returned an empty response. Please try again." };
     }
 
-    openSse(res);
-    started = true;
-
     const reader = upstream.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let full = "";
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      resetIdle();
       buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
       let cut: number;
       while ((cut = buffer.indexOf("\n\n")) >= 0) {
         const block = buffer.slice(0, cut);
         buffer = buffer.slice(cut + 2);
-        const text = textFromSseBlock(block);
-        if (text) {
-          full += text;
-          sseEvent(res, { text });
-        }
+        emit(textFromSseBlock(block));
       }
     }
-    if (buffer.trim()) {
-      const text = textFromSseBlock(buffer);
-      if (text) {
-        full += text;
-        sseEvent(res, { text });
-      }
-    }
+    if (buffer.trim()) emit(textFromSseBlock(buffer));
 
     if (!full.trim()) {
+      // Nothing usable arrived; let the caller try another model.
+      if (!started) {
+        return { ok: false, status: 502, code: "bad_response", message: "The AI returned an empty response." };
+      }
       sseEvent(res, { error: "The AI returned an empty response. Please try again.", code: "bad_response" });
       res.end();
       return { ok: false, started: true, status: 502, code: "bad_response", message: "Empty response." };
@@ -456,7 +464,11 @@ async function streamModel(
       ok: false,
       status: timedOut ? 504 : 502,
       code: timedOut ? "timeout" : "upstream_failure",
-      message: timedOut ? "The AI took too long to respond." : "We couldn't reach our AI service. Please try again.",
+      message: timedOut
+        ? started
+          ? "The AI took too long to respond."
+          : "The AI didn't start answering in time."
+        : "We couldn't reach our AI service. Please try again.",
       detail: errMessage,
       started,
     };
@@ -518,25 +530,33 @@ export default async function handler(req: Req, res: ServerResponse) {
     const rank = (s?: number) => (s === 429 ? 4 : s === 503 ? 3 : s === 504 ? 2 : s === 502 ? 1 : 0);
     const attempts: { model: string; status?: number; code?: GeminiErrorCode; detail?: string }[] = [];
 
+    let modelIndex = 0;
+    const strippable = optionalFieldsIn(payload);
+    let stripped = 0;
+
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const remaining = deadline - Date.now();
       if (remaining < 3_000) break;
 
-      if (attempt >= candidates.length) {
+      if (modelIndex >= candidates.length) {
         if (!discovery) break;
         const available = await discovery;
         discovery = null;
         candidates = uniqueModels([configured, ...DEFAULT_FALLBACK_MODELS, ...available]).slice(0, MAX_ATTEMPTS);
-        if (attempt >= candidates.length) break;
+        if (modelIndex >= candidates.length) break;
       }
 
-      const model = candidates[attempt];
-      const timeoutMs = Math.min(attempt === 0 ? FIRST_TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
+      const model = candidates[modelIndex];
+      // A stream that starts is allowed to finish; a moment of silence is what kills it.
+      const timeoutMs = wantsStream
+        ? remaining
+        : Math.min(modelIndex === 0 ? FIRST_TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
       if (timeoutMs < 3_000) break;
 
+      const attemptPayload = stripOptionalFields(payload, strippable.slice(0, stripped));
       const result = wantsStream
-        ? await streamModel(key, model, payload, res, timeoutMs)
-        : await callModel(key, model, payload, timeoutMs);
+        ? await streamModel(key, model, attemptPayload, res, timeoutMs)
+        : await callModel(key, model, attemptPayload, timeoutMs);
 
       if (result.ok) {
         // Streaming already wrote and closed the response.
@@ -549,11 +569,21 @@ export default async function handler(req: Req, res: ServerResponse) {
       if (!best || rank(result.status) > rank(best.status)) best = result;
       attempts.push({ model, status: result.status, code: result.code, detail: result.detail });
 
-      // A bad payload or auth failure won't be fixed by another model.
-      if (result.status === 400 || result.status === 401 || result.status === 403) break;
+      // Auth failures won't be fixed by another model or a smaller payload.
+      if (result.status === 401 || result.status === 403) break;
 
+      // A rejected field is worth one retry per optional field, same model.
+      if (result.status === 400) {
+        if (stripped < strippable.length) {
+          stripped++;
+          continue;
+        }
+        break;
+      }
+
+      modelIndex++;
       // Warm the model list in the background so a later retry never waits on it.
-      if (attempt === 0) void discover();
+      if (modelIndex === 1) void discover();
     }
 
     // Prefer the most actionable failure (503/429 over 404/502). Keep a

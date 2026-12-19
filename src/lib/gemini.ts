@@ -123,31 +123,41 @@ interface GenRequest {
   video?: boolean;
 }
 
-// Remembered across calls: flipped off if the chosen model rejects the option.
-let useResponseSchema = true;
-let useThinkingConfig = true;
-let useMediaResolution = true;
+/**
+ * Optional request features, dropped one at a time when Gemini answers 400.
+ *
+ * Gemini rejects an unsupported field with a generic "Request contains an invalid
+ * argument." that never names it, and the model behind an alias (e.g.
+ * gemini-flash-latest) changes under us, so the only reliable recovery is to strip
+ * the optional extras in order and retry. Remembered for the session.
+ */
+type Feature = "mediaResolution" | "responseSchema" | "systemInstruction";
+const FEATURE_ORDER: Feature[] = ["mediaResolution", "responseSchema", "systemInstruction"];
+const dropped = new Set<Feature>();
 
-/** Thinking tokens add latency without improving these short, well-specified tasks. */
-function thinkingConfigFor(model?: string): Record<string, unknown> {
-  const m = (model || "").toLowerCase();
-  if (/gemini-3|(^|\D)3\.\d/.test(m)) return { thinkingLevel: "low" };
-  if (/pro/.test(m) && !/flash/.test(m)) return { thinkingBudget: 256 };
-  return { thinkingBudget: 0 };
+function usesFeature(req: GenRequest, feature: Feature): boolean {
+  if (dropped.has(feature)) return false;
+  if (feature === "mediaResolution") return !!req.video;
+  if (feature === "responseSchema") return !!req.schema;
+  return !!req.system;
 }
 
-function buildPayload(req: GenRequest, model?: string): Record<string, unknown> {
+/** Next optional feature that could be dropped to fix a rejected payload. */
+function nextDroppable(req: GenRequest): Feature | null {
+  return FEATURE_ORDER.find((f) => usesFeature(req, f)) ?? null;
+}
+
+function buildPayload(req: GenRequest): Record<string, unknown> {
   const generationConfig: Record<string, unknown> = { maxOutputTokens: req.maxOutputTokens ?? 8192 };
-  if (useThinkingConfig) generationConfig.thinkingConfig = thinkingConfigFor(model);
-  if (req.video && useMediaResolution) generationConfig.mediaResolution = "MEDIA_RESOLUTION_LOW";
+  if (usesFeature(req, "mediaResolution")) generationConfig.mediaResolution = "MEDIA_RESOLUTION_LOW";
   const parts: Part[] = [...req.parts];
   if (req.schema) {
     generationConfig.responseMimeType = "application/json";
-    if (useResponseSchema) generationConfig.responseSchema = req.schema;
+    if (usesFeature(req, "responseSchema")) generationConfig.responseSchema = req.schema;
     else parts.push({ text: `Respond ONLY with valid JSON matching this schema:\n${JSON.stringify(req.schema)}` });
   }
   return {
-    ...(req.system ? { systemInstruction: { parts: [{ text: req.system }] } } : {}),
+    ...(usesFeature(req, "systemInstruction") ? { systemInstruction: { parts: [{ text: req.system }] } } : {}),
     contents: [{ role: "user", parts }],
     generationConfig,
   };
@@ -395,21 +405,14 @@ async function generate(req: GenRequest, onDelta?: (full: string) => void): Prom
   let retries = 0;
   for (;;) {
     try {
-      return await requestText(buildPayload(req, backend.model), backend, onDelta);
+      return await requestText(buildPayload(req), backend, onDelta);
     } catch (e) {
       if (!(e instanceof AIError)) throw e;
-      // Model doesn't support an optional feature → drop it once and retry immediately.
+      // The model rejected an optional field → drop one and retry immediately.
       if (e.code === "api" && e.status === 400) {
-        if (useResponseSchema && req.schema && /schema|responseMimeType|response_mime|response_schema/i.test(e.message)) {
-          useResponseSchema = false;
-          continue;
-        }
-        if (useThinkingConfig && /thinking/i.test(e.message)) {
-          useThinkingConfig = false;
-          continue;
-        }
-        if (useMediaResolution && /media_?resolution/i.test(e.message)) {
-          useMediaResolution = false;
+        const feature = nextDroppable(req);
+        if (feature) {
+          dropped.add(feature);
           continue;
         }
       }
